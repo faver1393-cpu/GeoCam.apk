@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and GeoCam camera/app preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "activeTeamId": { "type": "string", "maxLength": 128 },
+        "language": { "type": "string", "enum": ["es", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Teamspace": {
+      "title": "Teamspace",
+      "description": "Collaborative field evidence workspace with invite code and antifraud policy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteCode": { "type": "string", "maxLength": 16, "pattern": "^[A-Z0-9]+$" },
+        "cameraOnlyStrict": { "type": "boolean" },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "inviteCode", "cameraOnlyStrict", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Membership record with RBAC role inside a Teamspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "supervisor", "field_tech"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "teamId", "displayName", "role", "joinedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Field work project with auto-naming prefix, strict camera policy, webhook, and KML layers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "codePrefix": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "cameraOnlyStrict": { "type": "boolean" },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "kmlLayersCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "name", "codePrefix", "status", "cameraOnlyStrict", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FieldCapture": {
+      "title": "FieldCapture",
+      "description": "Verified photo or video evidence metadata, telemetry, SHA-256 hash, and 14-char photo code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "maxLength": 120 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "mediaType": { "type": "string", "enum": ["photo", "video"] },
+        "source": { "type": "string", "enum": ["live_camera", "gallery"] },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "photoCode": { "type": "string", "maxLength": 14, "minLength": 14, "pattern": "^[A-Z0-9]{14}$" },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "capturedAtIso": { "type": "string", "maxLength": 40 },
+        "networkTimeIso": { "type": "string", "maxLength": 40 },
+        "clockDriftSec": { "type": "number" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyM": { "type": "number" },
+        "altitudeM": { "type": "number" },
+        "azimuthDeg": { "type": "number" },
+        "address": { "type": "string", "maxLength": 300 },
+        "weather": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "tags": { "type": "array" },
+        "templateId": { "type": "string", "maxLength": 64 },
+        "templateName": { "type": "string", "maxLength": 80 },
+        "checklistTitle": { "type": "string", "maxLength": 120 },
+        "checklistStep": { "type": "string", "maxLength": 160 },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 240000 },
+        "driveFileUrl": { "type": "string", "maxLength": 500 },
+        "aiVerdict": { "type": "string", "maxLength": 40 },
+        "aiSummary": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "projectId", "authorId", "authorName", "mediaType", "source", "fileName", "photoCode", "sha256", "capturedAtIso", "createdAt", "updatedAt"]
+    },
+    "AttendanceLog": {
+      "title": "AttendanceLog",
+      "description": "Field employee photo-verified clock-in, break, or clock-out record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "dateKey": { "type": "string", "maxLength": 12, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "eventType": { "type": "string", "enum": ["clock_in", "break_start", "break_end", "clock_out"] },
+        "photoCode": { "type": "string", "maxLength": 14, "minLength": 14, "pattern": "^[A-Z0-9]{14}$" },
+        "captureId": { "type": "string", "maxLength": 128 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "address": { "type": "string", "maxLength": 300 },
+        "timestampIso": { "type": "string", "maxLength": 40 },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 180000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "userId", "userName", "dateKey", "eventType", "photoCode", "timestampIso", "createdAt"]
+    },
+    "ChecklistRun": {
+      "title": "ChecklistRun",
+      "description": "Step-by-step field inspection checklist with answers and linked photo evidence.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "locationName": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["in_progress", "pending_review", "completed"] },
+        "completedSteps": { "type": "number" },
+        "totalSteps": { "type": "number" },
+        "stepsJson": { "type": "string", "maxLength": 480000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "projectId", "title", "authorId", "authorName", "status", "completedSteps", "totalSteps", "createdAt", "updatedAt"]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Tamper-proof ledger keyed by 14-char photoCode for antifraud lookup (no PII).",
+      "type": "object",
+      "properties": {
+        "photoCode": { "type": "string", "maxLength": 14, "minLength": 14, "pattern": "^[A-Z0-9]{14}$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "source": { "type": "string", "enum": ["live_camera", "gallery"] },
+        "mediaType": { "type": "string", "enum": ["photo", "video"] },
+        "networkTimeIso": { "type": "string", "maxLength": 40 },
+        "clockDriftSec": { "type": "number" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "address": { "type": "string", "maxLength": 300 },
+        "projectName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoCode", "authorId", "sha256", "source", "mediaType", "networkTimeIso", "createdAt"]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Public invite-code pointer (no PII) mapping an invite code to a Teamspace ID.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "maxLength": 16, "pattern": "^[A-Z0-9]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamName": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "teamId", "teamName", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and preferences accessible strictly to the owner."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Teamspace" },
+      "description": "Teamspace workspace document."
+    },
+    "/teamInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Invite code lookup document (get by exact code only, no list)."
+    },
+    "/teams/{teamId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "RBAC membership records inside a Teamspace."
+    },
+    "/teams/{teamId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Field projects belonging to a Teamspace."
+    },
+    "/teams/{teamId}/captures/{captureId}": {
+      "schema": { "$ref": "#/entities/FieldCapture" },
+      "description": "Verified photos and videos belonging to a Teamspace."
+    },
+    "/teams/{teamId}/attendance/{logId}": {
+      "schema": { "$ref": "#/entities/AttendanceLog" },
+      "description": "Photo-verified field attendance entries."
+    },
+    "/teams/{teamId}/checklists/{checklistId}": {
+      "schema": { "$ref": "#/entities/ChecklistRun" },
+      "description": "Field inspection checklists with photo checkpoints."
+    },
+    "/verificationLedger/{photoCode}": {
+      "schema": { "$ref": "#/entities/VerificationRecord" },
+      "description": "Immutable antifraud lookup ledger keyed by 14-char photoCode (get by code only, no blanket list)."
+    }
+  }
+}

@@ -1,0 +1,469 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'faver1393@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPhotoCode(code) {
+      return code is string && code.size() == 14 && code.matches('^[A-Z0-9]{14}$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isValidStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || (data[key][0] is string && data[key][0].size() <= 48))
+      );
+    }
+
+    // --- Master Gate Relational Helpers ---
+    function isTeamMember(teamId) {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+
+    function getTeamMemberRole(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isTeamManager(teamId) {
+      return isTeamMember(teamId) && (
+        getTeamMemberRole(teamId) == 'owner' ||
+        getTeamMemberRole(teamId) == 'admin'
+      );
+    }
+
+    function isTeamSupervisorOrAbove(teamId) {
+      return isTeamMember(teamId) && (
+        getTeamMemberRole(teamId) == 'owner' ||
+        getTeamMemberRole(teamId) == 'admin' ||
+        getTeamMemberRole(teamId) == 'supervisor'
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'activeTeamId', 'teamIds', 'language', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() <= 200 &&
+        isOptString(data, 'photoUrl', 600) &&
+        isOptString(data, 'activeTeamId', 128) &&
+        isValidStringList(data, 'teamIds', 20) &&
+        (!('language' in data) || data.language in ['es', 'en']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamspace(data, teamId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'inviteCode', 'cameraOnlyStrict', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'inviteCode', 'cameraOnlyStrict', 'companyName', 'createdAt', 'updatedAt']) &&
+        data.id == teamId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidId(data.ownerId) &&
+        isValidInviteCode(data.inviteCode) &&
+        data.cameraOnlyStrict is bool &&
+        isOptString(data, 'companyName', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamInvite(data, inviteCode) {
+      return data.keys().hasAll(['inviteCode', 'teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['inviteCode', 'teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        data.inviteCode == inviteCode &&
+        isValidInviteCode(data.inviteCode) &&
+        isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 100 &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTeamMember(data, teamId, memberId) {
+      return data.keys().hasAll(['uid', 'teamId', 'displayName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'role', 'joinedAt']) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        data.teamId == teamId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['owner', 'admin', 'supervisor', 'field_tech'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidProject(data, teamId, projectId) {
+      return data.keys().hasAll(['id', 'teamId', 'name', 'codePrefix', 'status', 'cameraOnlyStrict', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'name', 'codePrefix', 'clientName', 'status', 'cameraOnlyStrict', 'webhookUrl', 'kmlLayersCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id == projectId &&
+        data.teamId == teamId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.codePrefix is string && data.codePrefix.size() >= 1 && data.codePrefix.size() <= 24 && data.codePrefix.matches('^[A-Z0-9_\\-]+$') &&
+        isOptString(data, 'clientName', 120) &&
+        data.status in ['active', 'archived'] &&
+        data.cameraOnlyStrict is bool &&
+        isOptString(data, 'webhookUrl', 500) &&
+        isOptNumber(data, 'kmlLayersCount') &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFieldCapture(data, teamId, captureId) {
+      return data.keys().hasAll(['id', 'teamId', 'projectId', 'projectName', 'authorId', 'authorName', 'mediaType', 'source', 'fileName', 'photoCode', 'sha256', 'capturedAtIso', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'projectId', 'projectName', 'authorId', 'authorName',
+          'mediaType', 'source', 'fileName', 'photoCode', 'sha256', 'capturedAtIso',
+          'networkTimeIso', 'clockDriftSec', 'lat', 'lng', 'accuracyM', 'altitudeM',
+          'azimuthDeg', 'address', 'weather', 'notes', 'tags', 'templateId',
+          'templateName', 'checklistTitle', 'checklistStep', 'thumbnailDataUrl',
+          'driveFileUrl', 'aiVerdict', 'aiSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == captureId &&
+        data.teamId == teamId &&
+        isValidId(data.projectId) &&
+        data.projectName is string && data.projectName.size() <= 120 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() <= 120 &&
+        data.mediaType in ['photo', 'video'] &&
+        data.source in ['live_camera', 'gallery'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+        isValidPhotoCode(data.photoCode) &&
+        data.sha256 is string && data.sha256.size() <= 64 &&
+        data.capturedAtIso is string && data.capturedAtIso.size() <= 40 &&
+        isOptString(data, 'networkTimeIso', 40) &&
+        isOptNumber(data, 'clockDriftSec') &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
+        isOptNumber(data, 'accuracyM') &&
+        isOptNumber(data, 'altitudeM') &&
+        isOptNumber(data, 'azimuthDeg') &&
+        isOptString(data, 'address', 300) &&
+        isOptString(data, 'weather', 80) &&
+        isOptString(data, 'notes', 1000) &&
+        isValidStringList(data, 'tags', 12) &&
+        isOptString(data, 'templateId', 64) &&
+        isOptString(data, 'templateName', 80) &&
+        isOptString(data, 'checklistTitle', 120) &&
+        isOptString(data, 'checklistStep', 160) &&
+        isOptString(data, 'thumbnailDataUrl', 240000) &&
+        isOptString(data, 'driveFileUrl', 500) &&
+        isOptString(data, 'aiVerdict', 40) &&
+        isOptString(data, 'aiSummary', 600) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceLog(data, teamId, logId) {
+      return data.keys().hasAll(['id', 'teamId', 'userId', 'userName', 'dateKey', 'eventType', 'photoCode', 'timestampIso', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'userId', 'userName', 'dateKey', 'eventType', 'photoCode', 'captureId', 'lat', 'lng', 'address', 'timestampIso', 'thumbnailDataUrl', 'createdAt']) &&
+        data.id == logId &&
+        data.teamId == teamId &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() <= 120 &&
+        data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.eventType in ['clock_in', 'break_start', 'break_end', 'clock_out'] &&
+        isValidPhotoCode(data.photoCode) &&
+        isOptString(data, 'captureId', 128) &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
+        isOptString(data, 'address', 300) &&
+        data.timestampIso is string && data.timestampIso.size() <= 40 &&
+        isOptString(data, 'thumbnailDataUrl', 180000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChecklistRun(data, teamId, checklistId) {
+      return data.keys().hasAll(['id', 'teamId', 'projectId', 'title', 'authorId', 'authorName', 'status', 'completedSteps', 'totalSteps', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'projectId', 'title', 'authorId', 'authorName', 'assigneeId', 'assigneeName', 'locationName', 'description', 'status', 'completedSteps', 'totalSteps', 'stepsJson', 'createdAt', 'updatedAt']) &&
+        data.id == checklistId &&
+        data.teamId == teamId &&
+        isValidId(data.projectId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() <= 120 &&
+        isOptString(data, 'assigneeId', 128) &&
+        isOptString(data, 'assigneeName', 120) &&
+        isOptString(data, 'locationName', 160) &&
+        isOptString(data, 'description', 1000) &&
+        data.status in ['in_progress', 'pending_review', 'completed'] &&
+        data.completedSteps is number && data.completedSteps >= 0 && data.completedSteps <= 100 &&
+        data.totalSteps is number && data.totalSteps >= 1 && data.totalSteps <= 100 &&
+        isOptString(data, 'stepsJson', 480000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVerificationRecord(data, photoCode) {
+      return data.keys().hasAll(['photoCode', 'authorId', 'sha256', 'source', 'mediaType', 'networkTimeIso', 'createdAt']) &&
+        data.keys().hasOnly(['photoCode', 'authorId', 'sha256', 'source', 'mediaType', 'networkTimeIso', 'clockDriftSec', 'lat', 'lng', 'address', 'projectName', 'createdAt']) &&
+        data.photoCode == photoCode &&
+        isValidPhotoCode(data.photoCode) &&
+        data.authorId == request.auth.uid &&
+        data.sha256 is string && data.sha256.size() <= 64 &&
+        data.source in ['live_camera', 'gallery'] &&
+        data.mediaType in ['photo', 'video'] &&
+        data.networkTimeIso is string && data.networkTimeIso.size() <= 40 &&
+        isOptNumber(data, 'clockDriftSec') &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
+        isOptString(data, 'address', 300) &&
+        isOptString(data, 'projectName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Private User Profiles (PII isolated strictly to owner or admin)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (request.auth.uid == userId || isAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeTeamId', 'teamIds', 'language', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 2. Team Invite Code Lookup (get by exact code only, zero PII, no scraping)
+    match /teamInvites/{inviteCode} {
+      allow get: if isVerifiedUser() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidInviteCode(inviteCode) &&
+        isValidTeamInvite(incoming(), inviteCode) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/teams/$(incoming().teamId));
+      allow update: if isVerifiedUser() && isValidInviteCode(inviteCode) &&
+        isValidTeamInvite(incoming(), inviteCode) &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().teamId == existing().teamId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['teamName']) &&
+        (existing().ownerId == request.auth.uid || isTeamManager(existing().teamId) || isAdmin());
+      allow delete: if isVerifiedUser() && isValidInviteCode(inviteCode) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 3. Teamspaces & Subcollections (Master Gate RBAC)
+    match /teams/{teamId} {
+      allow get: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(teamId) &&
+        isValidTeamspace(incoming(), teamId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser() && isValidId(teamId) &&
+        isValidTeamspace(incoming(), teamId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeamManager(teamId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cameraOnlyStrict', 'companyName', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(teamId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // 3a. Team Members
+      match /members/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (isTeamMember(teamId) || request.auth.uid == memberId || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) &&
+          isValidTeamMember(incoming(), teamId, memberId) &&
+          incoming().joinedAt == request.time && (
+            // Case A: Atomic team creation by owner
+            (memberId == request.auth.uid && incoming().role == 'owner' && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid) ||
+            // Case B: Self-join existing team as field_tech only (no privilege escalation)
+            (memberId == request.auth.uid && incoming().role == 'field_tech' && exists(/databases/$(database)/documents/teams/$(teamId))) ||
+            // Case C: Existing team manager or admin adds member
+            isTeamManager(teamId) ||
+            isAdmin()
+          );
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) &&
+          isValidTeamMember(incoming(), teamId, memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().teamId == existing().teamId &&
+          incoming().joinedAt == existing().joinedAt && (
+            isAdmin() ||
+            (isTeamManager(teamId) && existing().role != 'owner' && incoming().role != 'owner' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName'])) ||
+            (request.auth.uid == memberId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (
+          isAdmin() ||
+          (isTeamManager(teamId) && existing().role != 'owner') ||
+          (request.auth.uid == memberId && existing().role != 'owner')
+        );
+      }
+
+      // 3b. Projects
+      match /projects/{projectId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(projectId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(projectId) &&
+          isValidProject(incoming(), teamId, projectId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isTeamSupervisorOrAbove(teamId) || getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(projectId) &&
+          isValidProject(incoming(), teamId, projectId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isTeamManager(teamId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'codePrefix', 'clientName', 'status', 'cameraOnlyStrict', 'webhookUrl', 'kmlLayersCount', 'updatedAt'])) ||
+            (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly(['kmlLayersCount', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(projectId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3c. Field Captures (Photos & Videos)
+      match /captures/{captureId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(captureId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(captureId) &&
+          isValidFieldCapture(incoming(), teamId, captureId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamMember(teamId) &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/projects/$(incoming().projectId));
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(captureId) &&
+          isValidFieldCapture(incoming(), teamId, captureId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().authorId == existing().authorId &&
+          incoming().photoCode == existing().photoCode &&
+          incoming().sha256 == existing().sha256 &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            // Action: Attach Drive URL, AI verdict, or update notes/tags/thumbnail annotations
+            ((isTeamManager(teamId) || existing().authorId == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'tags', 'driveFileUrl', 'aiVerdict', 'aiSummary', 'thumbnailDataUrl', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(captureId) && (
+          isAdmin() ||
+          isTeamManager(teamId) ||
+          (isTeamMember(teamId) && existing().authorId == request.auth.uid)
+        );
+      }
+
+      // 3d. Attendance Logs (Immutable once clocked; admins/owners see all team logs, members see ONLY their own)
+      match /attendance/{logId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(logId) && (
+          isAdmin() ||
+          isTeamManager(teamId) ||
+          (isTeamMember(teamId) && existing().userId == request.auth.uid)
+        );
+        allow list: if isVerifiedUser() && isValidId(teamId) && (
+          isAdmin() ||
+          isTeamManager(teamId) ||
+          (isTeamMember(teamId) && resource.data.userId == request.auth.uid)
+        );
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(logId) &&
+          isValidAttendanceLog(incoming(), teamId, logId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isTeamMember(teamId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(logId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3e. Checklists (with Two-Way Review Workflow & Terminal State Locking)
+      match /checklists/{checklistId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(checklistId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(checklistId) &&
+          isValidChecklistRun(incoming(), teamId, checklistId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().status == 'in_progress' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamMember(teamId) &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/projects/$(incoming().projectId));
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(checklistId) &&
+          isValidChecklistRun(incoming(), teamId, checklistId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            // Action: Creator or Supervisor/Admin reviews, approves, requests correction, or updates assignment while not locked completed
+            (isTeamMember(teamId) && existing().status != 'completed' && (
+              existing().authorId == request.auth.uid ||
+              isTeamSupervisorOrAbove(teamId)
+            ) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'assigneeId', 'assigneeName', 'locationName', 'description', 'status', 'completedSteps', 'totalSteps', 'stepsJson', 'updatedAt'])) ||
+            // Action: Assigned member (or any member when unassigned) uploads AFTER photos and submits for review while in_progress
+            (isTeamMember(teamId) && existing().status == 'in_progress' && incoming().status in ['in_progress', 'pending_review'] && (
+              (('assigneeId' in existing()) && existing().assigneeId == request.auth.uid) ||
+              (!('assigneeId' in existing()) || existing().assigneeId == '')
+            ) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedSteps', 'stepsJson', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(checklistId) && (isTeamManager(teamId) || isAdmin());
+      }
+    }
+
+    // 4. Immutable Antifraud Verification Ledger (Get by 14-char code only, zero PII)
+    match /verificationLedger/{photoCode} {
+      allow get: if isVerifiedUser() && isValidPhotoCode(photoCode);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidPhotoCode(photoCode) &&
+        isValidVerificationRecord(incoming(), photoCode) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

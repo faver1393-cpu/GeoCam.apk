@@ -1,0 +1,6 @@
+{
+  "name": "GeoCam",
+  "description": "Cámara verificable de evidencia en campo y espacio colaborativo Teamspace libre de publicidad con marcas de agua GPS, telemetría en vivo, checklists, asistencia con foto, verificación antifraude con IA, mapas KML y exportación profesional.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,735 @@
+import type {CoordFormatOption, NearbyPlaceCandidate, TemplatePresetId} from '../types/geocam';
+
+let cachedServerOffsetMs = 0;
+let lastSyncAt = 0;
+const nearbyPdvCache = new Map<
+  string,
+  {detectedPlaceName: string; detectedMallName: string; nearbyPlaces: NearbyPlaceCandidate[]}
+>();
+const nearbyPdvFailedAt = new Map<string, number>();
+
+function isJsonResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('application/json') || ct.includes('+json');
+}
+
+function isRawCoordinateString(value: string): boolean {
+  return /^\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*$/.test(value || '');
+}
+
+/**
+ * Pure client-side Open Location Code (Plus Code, 10-char ~14m precision)
+ * so Plus Codes always work locally on Android/Vercel without any backend.
+ */
+const OLC_ALPHABET = '23456789CFGHJMPQRVWX';
+export function encodePlusCode(lat: number, lng: number): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+  let nLat = Math.min(90, Math.max(-90, lat));
+  if (nLat === 90) nLat = 89.999999;
+  let nLng = lng;
+  while (nLng < -180) nLng += 360;
+  while (nLng >= 180) nLng -= 360;
+
+  let adjLat = Math.floor((nLat + 90) * 8000);
+  let adjLng = Math.floor((nLng + 180) * 8000);
+  const digits: string[] = new Array(10);
+  for (let i = 4; i >= 0; i--) {
+    digits[i * 2 + 1] = OLC_ALPHABET[adjLng % 20];
+    digits[i * 2] = OLC_ALPHABET[adjLat % 20];
+    adjLat = Math.floor(adjLat / 20);
+    adjLng = Math.floor(adjLng / 20);
+  }
+  return `${digits.slice(0, 8).join('')}+${digits.slice(8, 10).join('')}`;
+}
+
+function mapWmoWeatherCodeSpanish(code?: number): string {
+  if (typeof code !== 'number') return 'Clima actual';
+  if (code === 0) return 'Despejado';
+  if (code === 1 || code === 2) return 'Parcialmente nublado';
+  if (code === 3) return 'Nublado';
+  if (code === 45 || code === 48) return 'Neblina';
+  if (code >= 51 && code <= 57) return 'Llovizna';
+  if (code >= 61 && code <= 67) return 'Lluvia';
+  if (code >= 71 && code <= 77) return 'Nieve';
+  if (code >= 80 && code <= 82) return 'Chubascos';
+  if (code >= 95) return 'Tormenta';
+  return 'Variable';
+}
+
+export async function calibrateNetworkClock(): Promise<{offsetMs: number; networkIso: string}> {
+  const now = Date.now();
+  if (lastSyncAt > 0 && now - lastSyncAt < 60_000) {
+    return {offsetMs: cachedServerOffsetMs, networkIso: new Date(now + cachedServerOffsetMs).toISOString()};
+  }
+  try {
+    const t0 = Date.now();
+    const res = await fetch('/api/time');
+    if (!res.ok || !isJsonResponse(res)) throw new Error('time api unavailable');
+    const data = (await res.json()) as {epochMs: number; iso: string};
+    const t1 = Date.now();
+    const rttHalf = Math.round((t1 - t0) / 2);
+    cachedServerOffsetMs = data.epochMs + rttHalf - t1;
+    lastSyncAt = t1;
+    return {
+      offsetMs: cachedServerOffsetMs,
+      networkIso: new Date(t1 + cachedServerOffsetMs).toISOString(),
+    };
+  } catch {
+    return {offsetMs: cachedServerOffsetMs, networkIso: new Date().toISOString()};
+  }
+}
+
+export function getEstimatedNetworkDate(): Date {
+  return new Date(Date.now() + cachedServerOffsetMs);
+}
+
+export function getClockDriftSeconds(): number {
+  return Math.round(cachedServerOffsetMs / 1000);
+}
+
+async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
+  formattedAddress: string;
+  city: string;
+  country: string;
+  postalCode: string;
+  plusCode: string;
+  premiseName: string;
+} | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 7000);
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      String(lat),
+    )}&lon=${encodeURIComponent(String(lng))}&zoom=18&addressdetails=1&accept-language=es`;
+    const res = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: controller.signal,
+    });
+    if (!res.ok || !isJsonResponse(res)) return null;
+    const data = (await res.json()) as {
+      name?: string;
+      display_name?: string;
+      address?: Record<string, string | undefined>;
+    };
+    const addr = data.address || {};
+    const road = addr.road || addr.pedestrian || addr.footway || addr.path || '';
+    const house = addr.house_number || '';
+    const streetPart = road ? (house ? `${road} #${house}` : road) : '';
+    const neighbourhood = addr.neighbourhood || addr.suburb || addr.quarter || addr.residential || '';
+    const city =
+      addr.city ||
+      addr.town ||
+      addr.municipality ||
+      addr.village ||
+      addr.county ||
+      addr.state_district ||
+      addr.state ||
+      '';
+    const country = addr.country || '';
+    const postalCode = addr.postcode || '';
+
+    const premiseCandidate =
+      (data.name || '').trim() ||
+      addr.mall ||
+      addr.shopping_centre ||
+      addr.shop ||
+      addr.amenity ||
+      addr.commercial ||
+      addr.retail ||
+      addr.building ||
+      addr.tourism ||
+      addr.leisure ||
+      addr.office ||
+      '';
+
+    // Avoid repeating the road name as the premise name
+    const cleanPremise =
+      premiseCandidate && premiseCandidate.toLowerCase() !== road.toLowerCase()
+        ? premiseCandidate.trim()
+        : '';
+
+    const parts: string[] = [];
+    if (streetPart) parts.push(streetPart);
+    if (neighbourhood && neighbourhood.toLowerCase() !== city.toLowerCase()) {
+      parts.push(neighbourhood);
+    }
+    if (city) parts.push(city);
+    if (country) parts.push(country);
+
+    const formattedAddress =
+      parts.length > 0
+        ? parts.join(', ')
+        : (data.display_name || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 4)
+            .join(', ');
+
+    if (!formattedAddress) return null;
+
+    return {
+      formattedAddress,
+      city,
+      country,
+      postalCode,
+      plusCode: encodePlusCode(lat, lng),
+      premiseName: cleanPremise,
+    };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function reverseGeocodeViaBigDataCloud(lat: number, lng: number): Promise<{
+  formattedAddress: string;
+  city: string;
+  country: string;
+  postalCode: string;
+  plusCode: string;
+  premiseName: string;
+} | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 6000);
+  try {
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+      String(lat),
+    )}&longitude=${encodeURIComponent(String(lng))}&localityLanguage=es`;
+    const res = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: controller.signal,
+    });
+    if (!res.ok || !isJsonResponse(res)) return null;
+    const data = (await res.json()) as {
+      locality?: string;
+      city?: string;
+      principalSubdivision?: string;
+      countryName?: string;
+      postcode?: string;
+      localityInfo?: {
+        informative?: Array<{name?: string; description?: string; order?: number}>;
+      };
+    };
+    const city = data.city || data.principalSubdivision || '';
+    const locality = data.locality && data.locality !== city ? data.locality : '';
+    const country = data.countryName || '';
+    const parts = [locality, city, country].filter(Boolean);
+    if (parts.length === 0) return null;
+    return {
+      formattedAddress: parts.join(', '),
+      city,
+      country,
+      postalCode: data.postcode || '',
+      plusCode: encodePlusCode(lat, lng),
+      premiseName: locality || '',
+    };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function reverseGeocodeServer(
+  lat: number,
+  lng: number,
+): Promise<{
+  formattedAddress: string;
+  city: string;
+  country: string;
+  postalCode: string;
+  plusCode: string;
+  premiseName: string;
+}> {
+  const plusCodeLocal = encodePlusCode(lat, lng);
+  const fallback = {
+    formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+    city: '',
+    country: '',
+    postalCode: '',
+    plusCode: plusCodeLocal,
+    premiseName: '',
+  };
+
+  // Tier 1: Server-side Google Maps Geocoding proxy (available when running with Express server.ts)
+  try {
+    const res = await fetch(`/api/maps/geocode?lat=${lat}&lng=${lng}`);
+    if (res.status === 429) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    } else if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as {
+        formattedAddress?: string;
+        city?: string;
+        country?: string;
+        postalCode?: string;
+        plusCode?: string;
+        premiseName?: string;
+        source?: string;
+        error?: {status?: string};
+      };
+      if (data.error?.status === 'RESOURCE_EXHAUSTED') {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      } else if (data.formattedAddress && !isRawCoordinateString(data.formattedAddress)) {
+        return {
+          formattedAddress: data.formattedAddress,
+          city: data.city || '',
+          country: data.country || '',
+          postalCode: data.postalCode || '',
+          plusCode: data.plusCode || plusCodeLocal,
+          premiseName: data.premiseName || '',
+        };
+      }
+    }
+  } catch {
+    // Fall through to direct client-side geocoders (used on Vercel static SPA & Android APK)
+  }
+
+  // Tier 2: Direct OpenStreetMap Nominatim (works natively on Android APK & Vercel without backend)
+  const osmResult = await reverseGeocodeViaNominatim(lat, lng);
+  if (osmResult) return osmResult;
+
+  // Tier 3: Direct BigDataCloud free client reverse geocoder
+  const bdcResult = await reverseGeocodeViaBigDataCloud(lat, lng);
+  if (bdcResult) return bdcResult;
+
+  return fallback;
+}
+
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: boolean} {
+  const isBrand = /juan valdez|popsy|cookie\s*jaar/i.test(name);
+  const isMall =
+    /mall|department_store|shopping/i.test(typeHint) ||
+    /centro comercial|c\.?\s*c\.?\s+|mall|plaza comercial|unicentro|andino|alamedas|buenavista|viva\s+|gran estación|titán|salitre|santafé|multiplaza|parque la colina|fontanar/i.test(
+      name,
+    );
+  return {isBrand, isMall};
+}
+
+async function fetchNearbyPdvViaOverpass(
+  lat: number,
+  lng: number,
+): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
+  const query = `[out:json][timeout:7];(nwr(around:350,${lat},${lng})["name"]["shop"];nwr(around:350,${lat},${lng})["name"]["amenity"];nwr(around:350,${lat},${lng})["name"]["office"];nwr(around:350,${lat},${lng})["name"]["building"];nwr(around:350,${lat},${lng})["name"]["leisure"];nwr(around:350,${lat},${lng})["name"]["tourism"];nwr(around:350,${lat},${lng})["name"]["healthcare"];);out center 25;`;
+
+  for (const endpoint of OVERPASS_MIRRORS) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6500);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      if (!res.ok || !isJsonResponse(res)) continue;
+      const data = (await res.json()) as {
+        elements?: Array<{
+          lat?: number;
+          lon?: number;
+          center?: {lat: number; lon: number};
+          tags?: Record<string, string>;
+        }>;
+      };
+      const elements = data.elements || [];
+      if (elements.length === 0) return [];
+
+      const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+      for (const el of elements) {
+        const tags = el.tags || {};
+        const name = (tags.name || '').trim();
+        if (!name || name.length < 2) continue;
+
+        const eLat = el.lat ?? el.center?.lat ?? lat;
+        const eLng = el.lon ?? el.center?.lon ?? lng;
+        const dist = Math.hypot(eLat - lat, eLng - lng);
+        const typeHint = `${tags.shop || ''} ${tags.amenity || ''} ${tags.building || ''}`;
+        const {isBrand, isMall} = classifyPlace(name, typeHint);
+
+        const subtitle =
+          tags['addr:street'] ||
+          tags.shop ||
+          tags.amenity ||
+          tags.office ||
+          tags.building ||
+          'Cerca de tu ubicación';
+
+        ranked.push({name, subtitle, isMall, isBrand, dist});
+      }
+      return ranked;
+    } catch {
+      // Try next Overpass mirror
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Fast, CORS-enabled OpenStreetMap Photon reverse POI lookup (works directly on Android APK & Vercel).
+ */
+async function fetchNearbyPdvViaPhoton(
+  lat: number,
+  lng: number,
+): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(
+      String(lat),
+    )}&lon=${encodeURIComponent(String(lng))}&limit=15&radius=0.5`;
+    const res = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: controller.signal,
+    });
+    if (!res.ok || !isJsonResponse(res)) return [];
+    const data = (await res.json()) as {
+      features?: Array<{
+        geometry?: {coordinates?: [number, number]};
+        properties?: {
+          name?: string;
+          osm_key?: string;
+          osm_value?: string;
+          street?: string;
+          district?: string;
+          city?: string;
+        };
+      }>;
+    };
+
+    const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+    for (const feat of data.features || []) {
+      const p = feat.properties || {};
+      const name = (p.name || '').trim();
+      if (!name || name.length < 2) continue;
+      // Skip plain highway/street names unless they are named landmarks/places
+      if (p.osm_key === 'highway' && !/estación|portal|terminal|parque|plaza/i.test(name)) {
+        continue;
+      }
+
+      const coords = feat.geometry?.coordinates;
+      const eLng = typeof coords?.[0] === 'number' ? coords[0] : lng;
+      const eLat = typeof coords?.[1] === 'number' ? coords[1] : lat;
+      const dist = Math.hypot(eLat - lat, eLng - lng);
+
+      const {isBrand, isMall} = classifyPlace(name, `${p.osm_key || ''} ${p.osm_value || ''}`);
+      const subtitle = p.street || p.district || p.osm_value || p.city || 'Cerca de tu ubicación';
+      ranked.push({name, subtitle, isMall, isBrand, dist});
+    }
+    return ranked;
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function fetchNearbyPdvServer(
+  lat: number,
+  lng: number,
+  forceRefresh = false,
+): Promise<{
+  detectedPlaceName: string;
+  detectedMallName: string;
+  nearbyPlaces: NearbyPlaceCandidate[];
+}> {
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const empty = {detectedPlaceName: '', detectedMallName: '', nearbyPlaces: []};
+  if (!forceRefresh && nearbyPdvCache.has(key)) {
+    return nearbyPdvCache.get(key)!;
+  }
+  const failedAt = nearbyPdvFailedAt.get(key) || 0;
+  if (!forceRefresh && failedAt > 0 && Date.now() - failedAt < 20_000) {
+    return empty;
+  }
+
+  // Tier 1: Server-side Google Places proxy (when Express server.ts is active)
+  try {
+    const res = await fetch('/api/maps/nearby-pdv', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({lat, lng}),
+    });
+    if (res.status === 429) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    } else if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as {
+        detectedPlaceName?: string;
+        detectedMallName?: string;
+        nearbyPlaces?: NearbyPlaceCandidate[];
+      };
+      const result = {
+        detectedPlaceName: (data.detectedPlaceName || '').trim(),
+        detectedMallName: (data.detectedMallName || '').trim(),
+        nearbyPlaces: Array.isArray(data.nearbyPlaces) ? data.nearbyPlaces : [],
+      };
+      if (result.detectedPlaceName || result.nearbyPlaces.length > 0) {
+        nearbyPdvCache.set(key, result);
+        return result;
+      }
+    }
+  } catch {
+    // Fall through to direct client-side POI providers on Vercel / Android APK
+  }
+
+  // Tier 2: Parallel OpenStreetMap Overpass (multi-mirror) + Komoot Photon nearby POIs
+  const [overpassRes, photonRes] = await Promise.allSettled([
+    fetchNearbyPdvViaOverpass(lat, lng),
+    fetchNearbyPdvViaPhoton(lat, lng),
+  ]);
+
+  const combined = [
+    ...(overpassRes.status === 'fulfilled' ? overpassRes.value : []),
+    ...(photonRes.status === 'fulfilled' ? photonRes.value : []),
+  ];
+
+  const seen = new Set<string>();
+  const deduped: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+  for (const item of combined) {
+    const lower = item.name.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    deduped.push(item);
+  }
+
+  deduped.sort((a, b) => {
+    if (a.isBrand !== b.isBrand) return a.isBrand ? -1 : 1;
+    if (a.isMall !== b.isMall) return a.isMall ? -1 : 1;
+    return a.dist - b.dist;
+  });
+
+  if (deduped.length > 0) {
+    const topRanked = deduped.slice(0, 12);
+    const nearbyPlaces: NearbyPlaceCandidate[] = topRanked.map(({name, subtitle, isMall}) => ({
+      name,
+      subtitle,
+      isMall,
+    }));
+    const brandMatch = topRanked.find((p) => p.isBrand);
+    const mallMatch = topRanked.find((p) => p.isMall);
+    const detectedMallName = mallMatch?.name || '';
+    const detectedPlaceName = brandMatch?.name || detectedMallName || nearbyPlaces[0]?.name || '';
+
+    const result = {detectedPlaceName, detectedMallName, nearbyPlaces};
+    nearbyPdvCache.set(key, result);
+    nearbyPdvFailedAt.delete(key);
+    return result;
+  }
+
+  nearbyPdvFailedAt.set(key, Date.now());
+  return empty;
+}
+
+/**
+ * Formats an intuitive Point of Sale (PDV) name from GPS-detected store/mall + active template brand.
+ * Example: Inside "Centro Comercial Unicentro" with Popsy template -> "Popsy Unicentro".
+ */
+export function resolveSmartPdvName(
+  templateId: TemplatePresetId,
+  detectedPlaceName?: string,
+  detectedMallName?: string,
+): string {
+  const cleanPlace = (detectedPlaceName || '').trim();
+  const rawMall = (detectedMallName || '').trim();
+  const shortMall = rawMall
+    .replace(/^centro comercial\s+/i, '')
+    .replace(/^c\.?\s*c\.?\s+/i, '')
+    .replace(/^mall\s+/i, '')
+    .trim();
+
+  if (templateId === 'juan_valdez') {
+    if (/juan valdez/i.test(cleanPlace)) return cleanPlace;
+    if (shortMall) return `Juan Valdez ${shortMall}`;
+    return cleanPlace;
+  }
+  if (templateId === 'popsy') {
+    if (/popsy/i.test(cleanPlace)) return cleanPlace;
+    if (shortMall) return `Popsy ${shortMall}`;
+    return cleanPlace;
+  }
+  if (templateId === 'popsy_cookie_jaar') {
+    if (/popsy|cookie\s*jaar/i.test(cleanPlace)) return cleanPlace;
+    if (shortMall) return `Popsy + Cookie Jaar ${shortMall}`;
+    return cleanPlace;
+  }
+  return cleanPlace || rawMall;
+}
+
+export async function fetchLiveWeather(lat: number, lng: number): Promise<string> {
+  // Tier 1: Server-side proxy
+  try {
+    const res = await fetch(`/api/weather?lat=${lat}&lng=${lng}`);
+    if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as {label?: string};
+      if (data.label) return data.label;
+    }
+  } catch {
+    // Fall through to direct Open-Meteo API
+  }
+
+  // Tier 2: Direct Open-Meteo CORS API (works on Vercel static SPA & Android APK)
+  try {
+    const res = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+        String(lat),
+      )}&longitude=${encodeURIComponent(String(lng))}&current=temperature_2m,weather_code&timezone=auto`,
+    );
+    if (!res.ok || !isJsonResponse(res)) return '';
+    const data = (await res.json()) as {
+      current?: {temperature_2m?: number; weather_code?: number};
+    };
+    if (typeof data.current?.temperature_2m === 'number') {
+      const temp = Math.round(data.current.temperature_2m);
+      const desc = mapWmoWeatherCodeSpanish(data.current.weather_code);
+      return `${temp}°C · ${desc}`;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export async function loadStaticMiniMapImage(lat: number, lng: number): Promise<HTMLImageElement | null> {
+  try {
+    const res = await fetch(`/api/maps/static?lat=${lat}&lng=${lng}&zoom=16`);
+    if (res.status === 429) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      return null;
+    }
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.startsWith('image/')) return null;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    return await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates an authoritative 14-character uppercase alphanumeric Photo Code
+ * matching Timemark format (e.g., ERKA3GUB3K1XWD).
+ */
+export function generatePhotoCode14(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(14);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 14; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let code = '';
+  for (let i = 0; i < 14; i++) {
+    code += alphabet[bytes[i] % alphabet.length];
+  }
+  return code;
+}
+
+export async function computeBlobSha256(blob: Blob): Promise<string> {
+  try {
+    const buf = await blob.arrayBuffer();
+    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return '';
+  }
+}
+
+export function formatCoordinates(lat: number | null, lng: number | null, format: CoordFormatOption): string {
+  if (lat === null || lng === null) return 'Buscando GPS...';
+  const latDir = lat >= 0 ? 'N' : 'S';
+  const lngDir = lng >= 0 ? 'E' : 'O';
+  if (format === 'decimal') {
+    return `${Math.abs(lat).toFixed(6)}°${latDir}, ${Math.abs(lng).toFixed(6)}°${lngDir}`;
+  }
+  const toDms = (val: number) => {
+    const abs = Math.abs(val);
+    const d = Math.floor(abs);
+    const mFloat = (abs - d) * 60;
+    const m = Math.floor(mFloat);
+    const s = ((mFloat - m) * 60).toFixed(1);
+    return `${d}°${m}'${s}"`;
+  };
+  return `${toDms(lat)}${latDir} ${toDms(lng)}${lngDir}`;
+}
+
+export function formatCompassDirection(azimuthDeg: number | null): string {
+  if (azimuthDeg === null || !Number.isFinite(azimuthDeg)) return '--°';
+  const deg = ((Math.round(azimuthDeg) % 360) + 360) % 360;
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const idx = Math.round(deg / 45) % 8;
+  return `${deg}° ${dirs[idx]}`;
+}
+
+export function formatSpanishDateParts(date: Date, format24h = true): {
+  timeStr: string;
+  dateStr: string;
+  dayShort: string;
+  dateKey: string;
+  fileStamp: string;
+} {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  const timeStr = format24h
+    ? `${pad(hours)}:${pad(minutes)}`
+    : `${pad(hours % 12 || 12)}:${pad(minutes)} ${hours >= 12 ? 'PM' : 'AM'}`;
+
+  const dateStr = `${date.getDate()} de ${months[date.getMonth()]} ${date.getFullYear()}`;
+  const dayShort = days[date.getDay()];
+  const dateKey = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const fileStamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(hours)}${pad(minutes)}${pad(date.getSeconds())}`;
+
+  return {timeStr, dateStr, dayShort, dateKey, fileStamp};
+}
+
+export function buildAutoFileName(
+  pattern: string,
+  projectPrefix: string,
+  date: Date,
+  ext: 'jpg' | 'webm' | 'mp4',
+  stepLabel?: string,
+): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const fecha = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const hora = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const safePrefix = (projectPrefix || 'GEOCAM').replace(/[^A-Za-z0-9_-]/g, '').toUpperCase();
+  const safeStep = stepLabel
+    ? '_' +
+      stepLabel
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z0-9]+/g, '_')
+        .slice(0, 24)
+    : '';
+  const base = (pattern || '{PROYECTO}_{FECHA}_{HORA}')
+    .replace(/\{PROYECTO\}/gi, safePrefix)
+    .replace(/\{FECHA\}/gi, fecha)
+    .replace(/\{HORA\}/gi, hora);
+  return `${base}${safeStep}.${ext}`;
+}

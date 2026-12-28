@@ -1,0 +1,912 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import {fileURLToPath} from 'url';
+import JSZip from 'jszip';
+import {GoogleGenAI} from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json({limit: '15mb'}));
+
+const sharedAi =
+  process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    ? new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        httpOptions: {headers: {'User-Agent': 'aistudio-build'}},
+      })
+    : null;
+
+const audioAi =
+  process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    ? new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        apiVersion: 'v1beta',
+        httpOptions: {headers: {'User-Agent': 'aistudio-build'}},
+      })
+    : null;
+
+function getGeminiClient(): GoogleGenAI | null {
+  return sharedAi;
+}
+
+function getAudioGeminiClient(): GoogleGenAI | null {
+  return audioAi;
+}
+
+function getMapsApiKey(): string | null {
+  const key = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
+  if (!key || key === 'MY_GOOGLE_MAPS_API_KEY') return null;
+  return key;
+}
+
+// 1. Authoritative Network Time Oracle (Antifraud clock drift verification)
+app.get('/api/time', (_req, res) => {
+  const now = new Date();
+  res.json({
+    epochMs: now.getTime(),
+    iso: now.toISOString(),
+    source: 'geocam-network-clock',
+  });
+});
+
+// 2. Server-side Reverse Geocoding Proxy (Google Maps Geocoding REST API - avoids CORS CF1)
+app.get('/api/maps/geocode', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    res.status(400).json({error: 'Coordenadas inválidas.'});
+    return;
+  }
+
+  const mapsKey = getMapsApiKey();
+  if (!mapsKey) {
+    res.json({
+      formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      city: '',
+      country: '',
+      postalCode: '',
+      plusCode: '',
+      source: 'coordinates',
+    });
+    return;
+  }
+
+  try {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(
+      `${lat},${lng}`,
+    )}&language=es&key=${encodeURIComponent(mapsKey)}`;
+    const response = await fetch(url);
+    if (response.status === 429) {
+      res.status(429).json({
+        error: {status: 'RESOURCE_EXHAUSTED', message: 'Límite de cuota de Google Maps alcanzado.'},
+      });
+      return;
+    }
+    const data = (await response.json()) as {
+      status?: string;
+      error_message?: string;
+      plus_code?: {compound_code?: string; global_code?: string};
+      results?: Array<{
+        formatted_address?: string;
+        plus_code?: {compound_code?: string; global_code?: string};
+        address_components?: Array<{long_name: string; short_name?: string; types: string[]}>;
+      }>;
+    };
+
+    if (data.status === 'OVER_QUERY_LIMIT') {
+      res.status(429).json({
+        error: {status: 'RESOURCE_EXHAUSTED', message: data.error_message || 'OVER_QUERY_LIMIT'},
+      });
+      return;
+    }
+
+    const results = data.results || [];
+    const first = results[0];
+    const plusCode =
+      data.plus_code?.compound_code ||
+      first?.plus_code?.compound_code ||
+      data.plus_code?.global_code ||
+      first?.plus_code?.global_code ||
+      '';
+
+    // Scan all results to capture the local postal code in any country (Colombia, Peru, Panama, etc.)
+    let postalCode = '';
+    let premiseName = '';
+    for (const r of results) {
+      if (!postalCode) {
+        const pc = r.address_components?.find((c) => c.types.includes('postal_code'));
+        if (pc?.long_name) postalCode = pc.long_name;
+      }
+      if (!premiseName) {
+        const poi = r.address_components?.find(
+          (c) =>
+            c.types.includes('point_of_interest') ||
+            c.types.includes('establishment') ||
+            c.types.includes('premise'),
+        );
+        if (poi?.long_name && poi.long_name.length >= 3) {
+          premiseName = poi.long_name;
+        }
+      }
+    }
+
+    if (!first?.formatted_address) {
+      res.json({
+        formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        city: '',
+        country: '',
+        postalCode,
+        plusCode,
+        premiseName,
+        source: 'coordinates',
+      });
+      return;
+    }
+
+    const cityComp = first.address_components?.find(
+      (c) => c.types.includes('locality') || c.types.includes('administrative_area_level_2'),
+    );
+    const countryComp = first.address_components?.find((c) => c.types.includes('country'));
+
+    res.json({
+      formattedAddress: first.formatted_address,
+      city: cityComp?.long_name || '',
+      country: countryComp?.long_name || '',
+      postalCode,
+      plusCode,
+      premiseName,
+      source: 'google-geocoding',
+    });
+  } catch (err) {
+    console.error('Geocode proxy error:', err);
+    res.json({
+      formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      city: '',
+      country: '',
+      postalCode: '',
+      plusCode: '',
+      premiseName: '',
+      source: 'coordinates',
+    });
+  }
+});
+
+// 2b. Server-side Nearby PDV / Mall Detection (Google Maps Places API New - places:searchNearby)
+app.post('/api/maps/nearby-pdv', async (req, res) => {
+  const {lat, lng} = (req.body || {}) as {lat?: unknown; lng?: unknown};
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  if (!Number.isFinite(nLat) || !Number.isFinite(nLng) || nLat < -90 || nLat > 90 || nLng < -180 || nLng > 180) {
+    res.status(400).json({error: 'Coordenadas inválidas.'});
+    return;
+  }
+
+  const mapsKey = getMapsApiKey();
+  if (!mapsKey) {
+    res.json({detectedPlaceName: '', detectedMallName: '', nearbyPlaces: []});
+    return;
+  }
+
+  try {
+    const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': mapsKey,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.primaryType,places.types,places.shortFormattedAddress,places.containingPlaces',
+        'X-Goog-Maps-Solution-ID': 'gmp_git_agentskills_v1',
+      },
+      body: JSON.stringify({
+        maxResultCount: 12,
+        rankPreference: 'DISTANCE',
+        languageCode: 'es',
+        locationRestriction: {
+          circle: {
+            center: {latitude: nLat, longitude: nLng},
+            radius: 180.0,
+          },
+        },
+      }),
+    });
+
+    if (response.status === 429) {
+      res.status(429).json({
+        error: {status: 'RESOURCE_EXHAUSTED', message: 'Límite de cuota de Google Places alcanzado.'},
+      });
+      return;
+    }
+    if (!response.ok) {
+      res.json({detectedPlaceName: '', detectedMallName: '', nearbyPlaces: []});
+      return;
+    }
+
+    const data = (await response.json()) as {
+      places?: Array<{
+        id?: string;
+        displayName?: {text?: string};
+        primaryType?: string;
+        types?: string[];
+        shortFormattedAddress?: string;
+        containingPlaces?: Array<{name?: string; id?: string}>;
+      }>;
+    };
+
+    const rawPlaces = data.places || [];
+    const seen = new Set<string>();
+    const candidates: Array<{name: string; subtitle: string; isMall: boolean; isBrand: boolean}> = [];
+
+    let detectedMallName = '';
+    let detectedBrandPlace = '';
+
+    for (const p of rawPlaces) {
+      const name = (p.displayName?.text || '').trim();
+      if (!name) continue;
+      const lower = name.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+
+      const types = p.types || [];
+      const isMall =
+        p.primaryType === 'shopping_mall' ||
+        types.includes('shopping_mall') ||
+        /centro comercial|mall|unicentro|plaza|multiplaza|galer[ií]a/i.test(name);
+      const isBrand = /juan valdez|popsy|cookie\s*jaar/i.test(name);
+
+      if (isMall && !detectedMallName) {
+        detectedMallName = name;
+      }
+      if (isBrand && !detectedBrandPlace) {
+        detectedBrandPlace = name;
+      }
+
+      candidates.push({
+        name,
+        subtitle: (p.shortFormattedAddress || '').trim(),
+        isMall,
+        isBrand,
+      });
+    }
+
+    // Prioritize exact brand store match, then mall, then closest business
+    const detectedPlaceName =
+      detectedBrandPlace || detectedMallName || candidates[0]?.name || '';
+
+    res.json({
+      detectedPlaceName,
+      detectedMallName,
+      nearbyPlaces: candidates.slice(0, 6).map(({name, subtitle, isMall}) => ({
+        name,
+        subtitle,
+        isMall,
+      })),
+    });
+  } catch (err) {
+    console.error('Nearby PDV proxy error:', err);
+    res.json({detectedPlaceName: '', detectedMallName: '', nearbyPlaces: []});
+  }
+});
+
+// 3. Server-side Static Mini-Map Proxy (avoids canvas tainting when burning mini-map onto watermark)
+app.get('/api/maps/static', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const zoom = Math.min(20, Math.max(10, Number(req.query.zoom) || 16));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    res.status(400).send('Invalid coordinates');
+    return;
+  }
+
+  const mapsKey = getMapsApiKey();
+  if (!mapsKey) {
+    res.status(404).send('Maps key not configured');
+    return;
+  }
+
+  try {
+    const url = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=${zoom}&size=240x240&scale=2&maptype=roadmap&language=es&markers=color:blue%7C${lat},${lng}&key=${encodeURIComponent(
+      mapsKey,
+    )}`;
+    const response = await fetch(url);
+    if (response.status === 429) {
+      res.status(429).json({error: {status: 'RESOURCE_EXHAUSTED'}});
+      return;
+    }
+    if (!response.ok) {
+      res.status(response.status).send('Static map unavailable');
+      return;
+    }
+    const buf = Buffer.from(await response.arrayBuffer());
+    res.setHeader('Content-Type', response.headers.get('content-type') || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buf);
+  } catch (err) {
+    console.error('Static map proxy error:', err);
+    res.status(502).send('Static map error');
+  }
+});
+
+// 4. Live Weather by GPS (Open-Meteo, free & no API key required)
+const WEATHER_CODES_ES: Record<number, string> = {
+  0: 'Despejado',
+  1: 'Mayormente despejado',
+  2: 'Parcialmente nublado',
+  3: 'Nublado',
+  45: 'Neblina',
+  48: 'Niebla densa',
+  51: 'Llovizna ligera',
+  53: 'Llovizna',
+  55: 'Llovizna fuerte',
+  61: 'Lluvia ligera',
+  63: 'Lluvia moderada',
+  65: 'Lluvia fuerte',
+  80: 'Chubascos',
+  95: 'Tormenta',
+};
+
+app.get('/api/weather', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    res.status(400).json({error: 'Coordenadas inválidas.'});
+    return;
+  }
+
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      res.status(502).json({error: 'Clima no disponible'});
+      return;
+    }
+    const data = (await response.json()) as {
+      current?: {temperature_2m?: number; weather_code?: number; wind_speed_10m?: number};
+    };
+    const temp = data.current?.temperature_2m;
+    const code = data.current?.weather_code ?? 0;
+    const wind = data.current?.wind_speed_10m;
+    const condition = WEATHER_CODES_ES[code] || 'Variable';
+    res.json({
+      temperatureC: typeof temp === 'number' ? Math.round(temp) : null,
+      condition,
+      windKmh: typeof wind === 'number' ? Math.round(wind) : null,
+      label: typeof temp === 'number' ? `${Math.round(temp)}°C · ${condition}` : condition,
+    });
+  } catch (err) {
+    console.error('Weather error:', err);
+    res.status(502).json({error: 'No se pudo consultar el clima'});
+  }
+});
+
+// 5. Gemini Antifraud Visual Forensics Endpoint (Server-side @google/genai Interactions API)
+app.post('/api/ai/verify', async (req, res) => {
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'El análisis con IA requiere una clave GEMINI_API_KEY configurada en Ajustes > Secretos.',
+    });
+    return;
+  }
+
+  const {imageBase64, mimeType, metadataSummary} = req.body as {
+    imageBase64?: string;
+    mimeType?: string;
+    metadataSummary?: string;
+  };
+
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    res.status(400).json({error: 'Se requiere una imagen en formato base64 para analizar.'});
+    return;
+  }
+
+  const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+  const safeMime = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      system_instruction:
+        'Eres un auditor forense de evidencia fotográfica de campo. Analiza la imagen proporcionada para detectar posibles señales de manipulación digital, edición del sello/marca de agua, fotos tomadas a otra pantalla (re-fotografiado), inconsistencias de iluminación o generación por IA. Responde únicamente en español claro y profesional.',
+      input: [
+        {
+          type: 'image',
+          mime_type: safeMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Evalúa la autenticidad visual de esta evidencia de campo. Contexto registrado: ${
+            metadataSummary || 'Sin metadatos adicionales.'
+          }. Devuelve un veredicto estructurado JSON.`,
+        },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            verdict: {
+              type: 'string',
+              description: 'Uno de: authentica, revision_recomendada, sospechosa',
+            },
+            confidenceScore: {
+              type: 'number',
+              description: 'Nivel de confianza de 0 a 100',
+            },
+            summary: {
+              type: 'string',
+              description: 'Resumen breve en 1 o 2 frases del dictamen forense en español.',
+            },
+            findings: {
+              type: 'array',
+              items: {type: 'string'},
+              description: 'Lista de 2 a 4 observaciones técnicas concretas.',
+            },
+            detectedScene: {
+              type: 'string',
+              description: 'Descripción corta de la escena de campo observada.',
+            },
+            aiGeneratedSuspected: {
+              type: 'boolean',
+              description: 'true si hay indicios claros de generación por IA o edición sintética.',
+            },
+            screenPhotoSuspected: {
+              type: 'boolean',
+              description: 'true si parece una foto tomada a la pantalla de otro monitor o celular.',
+            },
+          },
+          required: [
+            'verdict',
+            'confidenceScore',
+            'summary',
+            'findings',
+            'detectedScene',
+            'aiGeneratedSuspected',
+            'screenPhotoSuspected',
+          ],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim() || '{}';
+    const parsed = JSON.parse(raw);
+    res.json(parsed);
+  } catch (err: unknown) {
+    console.error('Gemini verify error:', err);
+    const msg = err instanceof Error ? err.message : 'Error al analizar la imagen con IA.';
+    res.status(502).json({error: msg});
+  }
+});
+
+// 6. Gemini Smart Semantic Search across Teamspace Captures
+app.post('/api/ai/search', async (req, res) => {
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'La búsqueda inteligente con IA requiere GEMINI_API_KEY en el servidor.',
+    });
+    return;
+  }
+
+  const {query, items} = req.body as {
+    query?: string;
+    items?: Array<{
+      id: string;
+      fileName: string;
+      projectName: string;
+      address: string;
+      notes: string;
+      tags: string[];
+      capturedAtIso: string;
+      authorName: string;
+      photoCode: string;
+      templateName: string;
+      mediaType: string;
+    }>;
+  };
+
+  if (!query || !Array.isArray(items)) {
+    res.status(400).json({error: 'Consulta o lista de elementos inválida.'});
+    return;
+  }
+
+  if (items.length === 0) {
+    res.json({matchedIds: [], explanation: 'No hay capturas registradas para buscar.'});
+    return;
+  }
+
+  try {
+    const compact = items.slice(0, 120);
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      generation_config: {thinking_level: 'low'},
+      system_instruction:
+        'Eres el motor de búsqueda semántica de GeoCam Teamspace. Recibes una consulta en lenguaje natural en español y un catálogo JSON de evidencias de campo. Selecciona los IDs relevantes por significado, fecha, ubicación, proyecto, notas, autor, tipo o etiquetas.',
+      input: `Consulta del usuario: "${query}"\n\nEvidencias disponibles:\n${JSON.stringify(compact)}`,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            matchedIds: {
+              type: 'array',
+              items: {type: 'string'},
+              description: 'IDs de las evidencias que coinciden con la búsqueda.',
+            },
+            explanation: {
+              type: 'string',
+              description: 'Breve explicación de 1 frase en español sobre los resultados encontrados.',
+            },
+          },
+          required: ['matchedIds', 'explanation'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim() || '{"matchedIds":[],"explanation":""}';
+    res.json(JSON.parse(raw));
+  } catch (err: unknown) {
+    console.error('Gemini search error:', err);
+    const msg = err instanceof Error ? err.message : 'Error en la búsqueda inteligente.';
+    res.status(502).json({error: msg});
+  }
+});
+
+// 6b. Gemini Audio Transcription Endpoint (Voice-to-text dictation fallback via gemini-3.5-transcribe)
+app.post('/api/ai/transcribe', async (req, res) => {
+  const client = getAudioGeminiClient();
+  if (!client) {
+    res.status(503).json({
+      error: 'El dictado por audio en servidor requiere GEMINI_API_KEY configurada.',
+    });
+    return;
+  }
+
+  const {audioBase64, mimeType} = req.body as {
+    audioBase64?: string;
+    mimeType?: string;
+  };
+
+  if (!audioBase64 || typeof audioBase64 !== 'string') {
+    res.status(400).json({error: 'Audio inválido para transcribir.'});
+    return;
+  }
+
+  const cleanBase64 = audioBase64.replace(/^data:audio\/[a-zA-Z0-9+.-]+;base64,/, '');
+  const safeMime =
+    mimeType && mimeType.startsWith('audio/')
+      ? mimeType.split(';')[0]
+      : 'audio/webm';
+
+  try {
+    const interaction = await client.interactions.create({
+      model: 'gemini-3.5-transcribe',
+      input: [
+        {
+          type: 'audio',
+          data: cleanBase64,
+          mime_type: safeMime,
+        },
+        {
+          type: 'text',
+          text: 'Transcribe este dictado de campo en español de forma clara y exacta, sin comentarios adicionales.',
+        },
+      ],
+      store: false,
+    });
+    const text = (interaction.output_text || '').trim();
+    res.json({text});
+  } catch (err: unknown) {
+    console.error('Gemini transcribe error:', err);
+    const msg = err instanceof Error ? err.message : 'No se pudo transcribir el audio.';
+    res.status(502).json({error: msg});
+  }
+});
+
+// 7. Outbound Webhook Dispatcher (with SSRF protection)
+function isSafeExternalUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.endsWith('.internal') ||
+      host.endsWith('.local')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+app.post('/api/webhooks/dispatch', async (req, res) => {
+  const {webhookUrl, payload} = req.body as {webhookUrl?: string; payload?: unknown};
+  if (!webhookUrl || typeof webhookUrl !== 'string' || !isSafeExternalUrl(webhookUrl)) {
+    res.status(400).json({error: 'URL de webhook inválida. Debe usar HTTPS hacia un destino externo.'});
+    return;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'User-Agent': 'GeoCam-Webhook/1.0'},
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    res.json({ok: response.ok, status: response.status});
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error enviando webhook.';
+    res.status(502).json({error: msg});
+  }
+});
+
+// 8. Owner-Only Internal Android Studio Project ZIP Export (verified via Firebase ID token)
+const EXPORT_OWNER_EMAIL = (process.env.EXPORT_OWNER_EMAIL || 'faver1393@gmail.com').toLowerCase();
+
+function getFirebaseWebApiKey(): string | null {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {apiKey?: string};
+    return typeof raw.apiKey === 'string' && raw.apiKey.trim() ? raw.apiKey.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseIdTokenEmail(idToken: string): Promise<string | null> {
+  const apiKey = getFirebaseWebApiKey();
+  if (!apiKey || !idToken) return null;
+  try {
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({idToken}),
+      },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      users?: Array<{email?: string; emailVerified?: boolean}>;
+    };
+    const user = data.users?.[0];
+    if (!user?.email || user.emailVerified === false) return null;
+    return user.email.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+const ZIP_EXCLUDED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'dev-dist',
+  'android',
+  '.git',
+  '.aistudio',
+  '.gmp_cache',
+  '.gradle',
+  '.idea',
+  'build',
+]);
+
+function isExcludedExportPath(relPosixPath: string, name: string): boolean {
+  if (relPosixPath === 'public/assets/aistudio' || relPosixPath.startsWith('public/assets/aistudio/')) {
+    return true;
+  }
+  const lower = name.toLowerCase();
+  if (lower === '.env' || (lower.startsWith('.env.') && lower !== '.env.example')) return true;
+  if (
+    lower === 'local.properties' ||
+    lower === 'capacitor.config.ts' ||
+    lower === 'security_spec.md' ||
+    lower === 'firestore.rules.test.ts' ||
+    lower.endsWith('.keystore') ||
+    lower.endsWith('.jks') ||
+    lower.endsWith('.pem') ||
+    lower.endsWith('.key') ||
+    lower.endsWith('.p12')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const ANDROID_CMD_INSTRUCTIONS = `======================================================================
+  GEOCAM - GUIA RAPIDA PARA COMPILAR APK (3 COMANDOS CMD + ANDROID STUDIO)
+  OTA EN VIVO VINCULADO A: https://geocam-android-studio.vercel.app
+======================================================================
+
+REQUISITOS EN TU PC:
+1. Node.js 20 o superior (https://nodejs.org)
+2. Android Studio instalado con Android SDK y JDK 17+
+
+----------------------------------------------------------------------
+PASOS EXACTOS EN CMD (SIMBOLO DEL SISTEMA)
+----------------------------------------------------------------------
+1. Descarga y descomprime este proyecto .zip en una carpeta corta (ej: C:\\GeoCam).
+2. Abre CMD dentro de la carpeta descomprimida y ejecuta estos 3 comandos:
+
+   npm install --legacy-peer-deps
+   npm run android:prepare
+   npm run android:open
+
+   (Tambien puedes hacer doble clic en compilar-android.bat para ejecutarlos automaticamente).
+
+3. En Android Studio espera a que termine "Gradle Sync" y ve a:
+   Build -> Generate App Bundles or APKs -> Generate APKs
+   (o Build -> Build Bundle(s) / APK(s) -> Build APK(s)).
+
+4. Instala app-debug.apk en tu celular y acepta los permisos de Camara y GPS.
+   Ubicacion del APK:
+   android\\app\\build\\outputs\\apk\\debug\\app-debug.apk
+
+----------------------------------------------------------------------
+ACTUALIZACIONES AUTOMATICAS OTA VIA VERCEL
+----------------------------------------------------------------------
+- capacitor.config.json ya viene vinculado a:
+  https://geocam-android-studio.vercel.app
+- Cada vez que actualices tu despliegue en Vercel (Vercel Drop o Git),
+  los celulares con el APK instalado recibiran la nueva version por OTA
+  sin necesidad de volver a compilar ni reinstalar el APK.
+`;
+
+const ANDROID_CMD_BAT = `@echo off
+chcp 65001 >nul
+echo ====================================================================
+echo   GeoCam - Compilador Android Studio (Capacitor + OTA Vercel)
+echo ====================================================================
+echo.
+
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [ERROR] No se detecto Node.js. Instalalo desde https://nodejs.org
+  pause
+  exit /b 1
+)
+
+echo [1/3] Instalando dependencias (npm install --legacy-peer-deps)...
+call npm install --legacy-peer-deps
+if errorlevel 1 (
+  echo [ERROR] Fallo npm install --legacy-peer-deps.
+  pause
+  exit /b 1
+)
+
+echo.
+echo [2/3] Preparando proyecto Android, permisos, iconos y OTA (npm run android:prepare)...
+call npm run android:prepare
+if errorlevel 1 (
+  echo [ERROR] Fallo npm run android:prepare.
+  pause
+  exit /b 1
+)
+
+echo.
+echo [3/3] Abriendo Android Studio (npm run android:open)...
+echo En Android Studio ve a: Build -> Generate App Bundles or APKs -> Generate APKs
+call npm run android:open
+pause
+`;
+
+app.get('/api/export/android-project.zip', async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({error: 'Autenticación requerida.'});
+    return;
+  }
+
+  const verifiedEmail = await verifyFirebaseIdTokenEmail(token);
+  if (!verifiedEmail) {
+    res.status(401).json({error: 'Sesión inválida o expirada. Vuelve a iniciar sesión.'});
+    return;
+  }
+  if (verifiedEmail !== EXPORT_OWNER_EMAIL) {
+    res.status(403).json({error: 'Esta exportación interna solo está habilitada para el propietario.'});
+    return;
+  }
+
+  try {
+    const rootDir = path.resolve(__dirname);
+    const zip = new JSZip();
+    const projectFolder = zip.folder('GeoCam-Android-Studio');
+    if (!projectFolder) {
+      res.status(500).json({error: 'No se pudo inicializar el archivo ZIP.'});
+      return;
+    }
+
+    const walk = (currentDir: string) => {
+      const entries = fs.readdirSync(currentDir, {withFileTypes: true});
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const fullPath = path.resolve(currentDir, entry.name);
+        if (!fullPath.startsWith(rootDir + path.sep)) continue;
+        const relPosix = path.relative(rootDir, fullPath).split(path.sep).join('/');
+        if (isExcludedExportPath(relPosix, entry.name)) continue;
+
+        if (entry.isDirectory()) {
+          if (ZIP_EXCLUDED_DIRS.has(entry.name)) continue;
+          walk(fullPath);
+        } else if (entry.isFile()) {
+          const stat = fs.statSync(fullPath);
+          // Skip unusually huge stray binaries (>12MB)
+          if (stat.size > 12 * 1024 * 1024) continue;
+          projectFolder.file(relPosix, fs.readFileSync(fullPath));
+        }
+      }
+    };
+
+    walk(rootDir);
+    projectFolder.file('INSTRUCCIONES_CMD_ANDROID_STUDIO.txt', ANDROID_CMD_INSTRUCTIONS);
+    projectFolder.file('compilar-android.bat', ANDROID_CMD_BAT);
+
+    const zipBuffer = await zip.generateAsync({
+      type: 'nodebuffer',
+      compression: 'DEFLATE',
+      compressionOptions: {level: 6},
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="GeoCam-Android-Studio.zip"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(zipBuffer);
+  } catch (err) {
+    console.error('Android project ZIP export error:', err);
+    res.status(500).json({error: 'No se pudo generar el paquete ZIP del proyecto.'});
+  }
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const {createServer: createViteServer} = await import('vite');
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build not found');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`GeoCam server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

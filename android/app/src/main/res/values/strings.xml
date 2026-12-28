@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GeoCam</string>
+    <string name="title_activity_main">GeoCam</string>
+    <string name="package_name">com.geocam.fieldapp</string>
+    <string name="custom_url_scheme">com.geocam.fieldapp</string>
+</resources>

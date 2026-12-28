@@ -1,0 +1,34 @@
+{
+  "appId": "com.geocam.fieldapp",
+  "appName": "GeoCam",
+  "webDir": "dist",
+  "server": {
+    "url": "https://geocam-android-studio.vercel.app",
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "geocam-android-studio.vercel.app",
+      "*.vercel.app",
+      "automated-rookery-w3zd3.firebaseapp.com",
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "accounts.google.com",
+      "accounts.google.com.co",
+      "accounts.google.*",
+      "*.google.com",
+      "*.google.com.co",
+      "*.google.com.*",
+      "*.google.*",
+      "*.gstatic.com",
+      "*.googleusercontent.com",
+      "*.youtube.com",
+      "*"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "overrideUserAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+  }
+}

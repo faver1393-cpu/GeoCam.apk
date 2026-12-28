@@ -1,0 +1,9 @@
+{
+  "app": "GeoCam",
+  "version": "2.5.8",
+  "build": "20261228.16",
+  "channel": "production",
+  "releasedAt": "2026-12-28T08:45:00-05:00",
+  "vercelUrl": "https://geocam-android-studio.vercel.app",
+  "notes": "Íconos de teléfono y correo a color en fotos guardadas, botón Compartir directo a las apps de Android separado de Más opciones, y enlaces de invitación dirigidos a Vercel con soporte para descarga del APK y código precargado."
+}

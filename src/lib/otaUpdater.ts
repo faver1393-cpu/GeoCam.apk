@@ -1,17 +1,17 @@
-export const CURRENT_APP_VERSION = '2.6.2';
-export const CURRENT_BUILD_ID = '20261228.20';
+export const CURRENT_APP_VERSION = '2.6.3';
+export const CURRENT_BUILD_ID = '20261228.21';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Nuevo botón "Compartir App" en el menú lateral para enviar el enlace de descarga directa del APK.';
+  'Compartir App mejorado con imagen de presentación de GeoCam, descripción y apertura nativa de Android (WhatsApp y más).';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se agregó: botón "Compartir App" en el menú principal (tres rayitas) para enviar el enlace directo de descarga del APK por WhatsApp u otras apps.',
-  'Se agregó: actualizaciones automáticas y obligatorias al abrir la app con resumen claro de novedades.',
-  'Se mejoró: detección rápida de tiendas, locales y centros comerciales cercanos en "¿Dónde estoy?".',
+  'Se agregó: tarjeta visual promocional de GeoCam al tocar "Compartir App" con resumen de funciones y enlace directo al APK.',
+  'Se corrigió: ahora abre directamente el menú nativo de compartir de Android (WhatsApp, correo, Telegram, etc.) dentro del APK.',
+  'Se mejoró: actualizaciones automáticas obligatorias con lista clara de novedades.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

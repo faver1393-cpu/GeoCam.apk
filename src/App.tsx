@@ -7,10 +7,12 @@ import {
   ClipboardCheck,
   Clock,
   CloudUpload,
+  Copy,
   FileText,
   LayoutDashboard,
   RefreshCw,
   Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   X,
@@ -61,7 +63,13 @@ import {
   updateTeamSettings,
 } from './lib/firebase';
 import {compressDataUrlThumbnail} from './lib/watermarkRenderer';
-import {savePhotoToDeviceGallery} from './lib/deviceMedia';
+import {
+  buildGeoCamAppShareMessage,
+  renderGeoCamPromoCardBlob,
+  savePhotoToDeviceGallery,
+  shareAppPromoNatively,
+} from './lib/deviceMedia';
+import geocamShareBgUrl from './assets/images/geocam_share_card_1798477989112.jpg';
 import {
   calibrateNetworkClock,
   computeBlobSha256,
@@ -452,6 +460,10 @@ export default function App() {
   const [justUpdatedFrom, setJustUpdatedFrom] = useState<string | null>(() =>
     detectJustUpdatedFromVersion(),
   );
+  const [shareAppModalOpen, setShareAppModalOpen] = useState(false);
+  const [shareAppBusy, setShareAppBusy] = useState(false);
+  const [sharePromoPreviewUrl, setSharePromoPreviewUrl] = useState<string>('');
+  const sharePromoBlobRef = useRef<Blob | null>(null);
   const lastOtaPollAtRef = useRef<number>(0);
 
   // Live Telemetry
@@ -508,6 +520,7 @@ export default function App() {
     hasAnnotate: Boolean(annotateTarget),
     hasDriveConfirm: Boolean(driveConfirmQueue),
     showLocalCardSetup,
+    shareAppModalOpen,
   });
 
   useEffect(() => {
@@ -519,6 +532,7 @@ export default function App() {
       hasAnnotate: Boolean(annotateTarget),
       hasDriveConfirm: Boolean(driveConfirmQueue),
       showLocalCardSetup,
+      shareAppModalOpen,
     };
   }, [
     section,
@@ -528,6 +542,7 @@ export default function App() {
     annotateTarget,
     driveConfirmQueue,
     showLocalCardSetup,
+    shareAppModalOpen,
   ]);
 
   useEffect(() => {
@@ -549,11 +564,19 @@ export default function App() {
       templateSheetMode !== 'closed' ||
       Boolean(annotateTarget) ||
       Boolean(driveConfirmQueue) ||
-      showLocalCardSetup
+      showLocalCardSetup ||
+      shareAppModalOpen
     ) {
       pushGeoCamBackGuard();
     }
-  }, [drawerOpen, templateSheetMode, annotateTarget, driveConfirmQueue, showLocalCardSetup]);
+  }, [
+    drawerOpen,
+    templateSheetMode,
+    annotateTarget,
+    driveConfirmQueue,
+    showLocalCardSetup,
+    shareAppModalOpen,
+  ]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -576,6 +599,11 @@ export default function App() {
       const st = backStateRef.current;
 
       // 2. Top-level App overlays & sheets
+      if (st.shareAppModalOpen) {
+        setShareAppModalOpen(false);
+        pushGeoCamBackGuard();
+        return;
+      }
       if (st.hasDriveConfirm) {
         setDriveConfirmQueue(null);
         pushGeoCamBackGuard();
@@ -1969,27 +1997,34 @@ export default function App() {
   };
 
   const handleShareAppApk = () => {
-    const apkUrl = getPublicApkDownloadUrl();
-    const webUrl = getPublicAppUrl();
-    const text =
-      `📲 Descarga e instala GeoCam para Android (APK):\n${apkUrl}\n\n` +
-      `✨ Al instalarla y abrirla, tomará automáticamente la actualización más reciente.\n` +
-      `🌐 Versión web: ${webUrl}`;
-    const nav = typeof navigator !== 'undefined' ? navigator : null;
-    if (nav && typeof nav.share === 'function') {
-      nav
-        .share({
-          title: 'Descargar GeoCam (APK Android)',
-          text,
-        })
-        .catch((err) => {
-          if (err && (err as {name?: string}).name === 'AbortError') return;
-          nav.clipboard?.writeText(apkUrl).catch(() => {});
-          showToast('Enlace directo del APK copiado al portapapeles.');
+    setShareAppModalOpen(true);
+    if (!sharePromoBlobRef.current) {
+      void renderGeoCamPromoCardBlob(geocamShareBgUrl).then((blob) => {
+        if (!blob) return;
+        sharePromoBlobRef.current = blob;
+        const url = URL.createObjectURL(blob);
+        setSharePromoPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
         });
-    } else {
-      nav?.clipboard?.writeText(apkUrl).catch(() => {});
-      showToast('Enlace directo del APK copiado al portapapeles.');
+      });
+    }
+  };
+
+  const handleLaunchNativeAppShare = async () => {
+    setShareAppBusy(true);
+    try {
+      const apkUrl = getPublicApkDownloadUrl();
+      const webUrl = getPublicAppUrl();
+      await shareAppPromoNatively(
+        geocamShareBgUrl,
+        apkUrl,
+        webUrl,
+        showToast,
+        sharePromoBlobRef.current,
+      );
+    } finally {
+      setShareAppBusy(false);
     }
   };
 
@@ -2974,6 +3009,98 @@ export default function App() {
             </div>
           </div>
         )}
+
+      {/* Share GeoCam App (Promo Card + Native Android Share Sheet) */}
+      {shareAppModalOpen && (
+        <div
+          className="fixed inset-0 z-[78] bg-slate-950/80 backdrop-blur-sm safe-area-shell flex items-center justify-center p-4"
+          onClick={() => setShareAppModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Share2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Compartir GeoCam</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Envía la tarjeta promocional y el enlace del APK
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareAppModalOpen(false)}
+                aria-label="Cerrar compartir app"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5 overflow-y-auto">
+              {/* Visual Promo Card Preview */}
+              <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 aspect-[4/3] shadow-sm">
+                <img
+                  src={sharePromoPreviewUrl || geocamShareBgUrl}
+                  alt="Tarjeta promocional de GeoCam"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                <p className="text-xs font-bold text-slate-800">
+                  ¿Qué recibe la persona al compartir?
+                </p>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Recibe esta imagen de presentación junto con una breve explicación de GeoCam y el
+                  enlace directo para descargar el APK. Al abrirla en su celular, se actualizará
+                  automáticamente a la versión más reciente.
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={shareAppBusy}
+                  onClick={() => {
+                    void handleLaunchNativeAppShare();
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-60"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>
+                    {shareAppBusy
+                      ? 'Abriendo opciones de compartir...'
+                      : 'Compartir por WhatsApp y otras apps'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg = buildGeoCamAppShareMessage(
+                      getPublicApkDownloadUrl(),
+                      getPublicAppUrl(),
+                    );
+                    navigator.clipboard?.writeText(msg).catch(() => {});
+                    showToast('Mensaje con descripción y enlace del APK copiado.');
+                  }}
+                  className="w-full py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar mensaje y enlace del APK</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Feedback */}
       {toastMsg && (

@@ -41,6 +41,7 @@ interface LeftDrawerProps {
   onCreateTeam: (name: string, company: string) => Promise<void>;
   onRenameTeam: (name: string, company: string) => Promise<void>;
   onShareTeamInvite: () => void;
+  onShareApp: () => void;
   onJoinTeam: (code: string) => Promise<boolean>;
   onOpenSettings: () => void;
   onOpenTeamspace: () => void;
@@ -71,6 +72,7 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   onCreateTeam,
   onRenameTeam,
   onShareTeamInvite,
+  onShareApp,
   onJoinTeam,
   onOpenSettings,
   onOpenTeamspace,
@@ -195,6 +197,20 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
             >
               <HelpCircle className="w-5 h-5 text-slate-800" />
               <span className="text-xs font-medium text-slate-700">Ayuda</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onShareApp();
+              }}
+              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-50/75 hover:bg-emerald-100/80 transition-colors cursor-pointer"
+            >
+              <Share2 className="w-5 h-5 text-emerald-700" />
+              <span className="text-xs font-semibold text-emerald-800 text-center leading-tight">
+                Compartir App
+              </span>
             </button>
           </div>
 

@@ -1,9 +1,15 @@
 {
   "app": "GeoCam",
-  "version": "2.6.0",
-  "build": "20261228.18",
+  "version": "2.6.2",
+  "build": "20261228.20",
   "channel": "production",
-  "releasedAt": "2026-12-28T09:15:00-05:00",
+  "mandatory": true,
+  "releasedAt": "2026-12-28T09:40:00-05:00",
   "vercelUrl": "https://geocam-android-studio.vercel.app",
-  "notes": "Detección rápida de lugares y puntos de venta cercanos en móvil (ArcGIS + GPS interior) y desactivación de respaldo automático de datos al reinstalar el APK."
+  "notes": "Nuevo botón \"Compartir App\" en el menú lateral para enviar el enlace de descarga directa del APK.",
+  "changes": [
+    "Se agregó: botón \"Compartir App\" en el menú principal (tres rayitas) para enviar el enlace directo de descarga del APK por WhatsApp u otras apps.",
+    "Se agregó: actualizaciones automáticas y obligatorias al abrir la app con resumen claro de novedades.",
+    "Se mejoró: detección rápida de tiendas, locales y centros comerciales cercanos en \"¿Dónde estoy?\"."
+  ]
 }

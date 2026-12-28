@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {User} from 'firebase/auth';
 import {
   Camera,
+  CheckCircle2,
   ChevronLeft,
   ClipboardCheck,
   Clock,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -98,9 +100,15 @@ import {
 } from './components/LocalCardSetupModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {
+  CURRENT_APP_VERSION,
+  CURRENT_RELEASE_CHANGES,
+  CURRENT_RELEASE_NOTES,
   applyOtaUpdate,
   checkForOtaUpdate,
+  detectJustUpdatedFromVersion,
+  getPublicApkDownloadUrl,
   getPublicAppUrl,
+  markCurrentVersionSeen,
   type OtaCheckResult,
 } from './lib/otaUpdater';
 import {
@@ -439,6 +447,12 @@ export default function App() {
   const [otaUpdate, setOtaUpdate] = useState<OtaCheckResult | null>(null);
   const [otaDismissed, setOtaDismissed] = useState(false);
   const [otaApplying, setOtaApplying] = useState(false);
+  const [otaAutoCountdown, setOtaAutoCountdown] = useState<number | null>(null);
+  const [otaCountdownPaused, setOtaCountdownPaused] = useState(false);
+  const [justUpdatedFrom, setJustUpdatedFrom] = useState<string | null>(() =>
+    detectJustUpdatedFromVersion(),
+  );
+  const lastOtaPollAtRef = useRef<number>(0);
 
   // Live Telemetry
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
@@ -850,18 +864,59 @@ export default function App() {
     });
     testFirestoreConnection();
 
-    // Silent Vercel OTA live update check on boot
-    const otaTimer = window.setTimeout(() => {
+    // Automatic Vercel OTA live update check on boot, app resume, and interval
+    const runOtaPoll = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastOtaPollAtRef.current < 45_000) return;
+      lastOtaPollAtRef.current = now;
       checkForOtaUpdate()
         .then((res) => {
           if (res.status === 'update_available') {
             setOtaUpdate(res);
+            setOtaDismissed(false);
           }
         })
         .catch(() => {});
-    }, 2500);
-    return () => window.clearTimeout(otaTimer);
+    };
+
+    const otaBootTimer = window.setTimeout(() => runOtaPoll(true), 1200);
+    const otaInterval = window.setInterval(() => runOtaPoll(false), 180_000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        runOtaPoll(false);
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearTimeout(otaBootTimer);
+      window.clearInterval(otaInterval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, []);
+
+  // Auto-install countdown whenever a mandatory OTA update is detected
+  useEffect(() => {
+    const isMandatory = otaUpdate?.status === 'update_available' && otaUpdate.remote?.mandatory !== false;
+    if (!isMandatory || otaApplying || otaCountdownPaused) {
+      return;
+    }
+    if (otaAutoCountdown === null) {
+      setOtaAutoCountdown(8);
+      return;
+    }
+    if (otaAutoCountdown <= 0) {
+      setOtaApplying(true);
+      void applyOtaUpdate(otaUpdate.otaUrl);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setOtaAutoCountdown((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [otaUpdate, otaApplying, otaCountdownPaused, otaAutoCountdown]);
 
   const resolveLocationMetadata = useCallback(
     async (latitude: number, longitude: number, force = false) => {
@@ -1913,6 +1968,31 @@ export default function App() {
     }
   };
 
+  const handleShareAppApk = () => {
+    const apkUrl = getPublicApkDownloadUrl();
+    const webUrl = getPublicAppUrl();
+    const text =
+      `📲 Descarga e instala GeoCam para Android (APK):\n${apkUrl}\n\n` +
+      `✨ Al instalarla y abrirla, tomará automáticamente la actualización más reciente.\n` +
+      `🌐 Versión web: ${webUrl}`;
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (nav && typeof nav.share === 'function') {
+      nav
+        .share({
+          title: 'Descargar GeoCam (APK Android)',
+          text,
+        })
+        .catch((err) => {
+          if (err && (err as {name?: string}).name === 'AbortError') return;
+          nav.clipboard?.writeText(apkUrl).catch(() => {});
+          showToast('Enlace directo del APK copiado al portapapeles.');
+        });
+    } else {
+      nav?.clipboard?.writeText(apkUrl).catch(() => {});
+      showToast('Enlace directo del APK copiado al portapapeles.');
+    }
+  };
+
   const handleCreateTeamAndSwitch = async (
     name: string,
     company: string,
@@ -2497,6 +2577,7 @@ export default function App() {
         }}
         onRenameTeam={handleRenameTeam}
         onShareTeamInvite={handleShareTeamInvite}
+        onShareApp={handleShareAppApk}
         onJoinTeam={handleJoinTeamAndSwitch}
         onOpenSettings={() => setSection('settings')}
         onOpenTeamspace={() => setSection('teamspace')}
@@ -2708,41 +2789,191 @@ export default function App() {
       {/* Offline Network Banner */}
       <OfflineIndicator pendingCount={pendingSyncCount} />
 
-      {/* Vercel OTA Live Update Banner */}
-      {otaUpdate?.status === 'update_available' && !otaDismissed && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-slate-900/95 backdrop-blur-md text-white px-4 py-3 shadow-2xl border border-emerald-400/40 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
-            <RefreshCw className={`w-4 h-4 ${otaApplying ? 'animate-spin' : ''}`} />
+      {/* Automatic / Mandatory Vercel OTA Live Update Modal */}
+      {otaUpdate?.status === 'update_available' &&
+        (otaUpdate.remote?.mandatory !== false || !otaDismissed) && (() => {
+          const isMandatory = otaUpdate.remote?.mandatory !== false;
+          const changeItems =
+            otaUpdate.remote?.changes && otaUpdate.remote.changes.length > 0
+              ? otaUpdate.remote.changes
+              : [
+                  otaUpdate.remote?.notes ||
+                    'Mejoras de rendimiento y correcciones importantes listas para instalar.',
+                ];
+
+          return (
+            <div className="fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-md safe-area-shell flex items-center justify-center p-4">
+              <div className="w-full max-w-md rounded-3xl bg-slate-900 text-white border border-emerald-400/35 shadow-2xl overflow-hidden">
+                <div className="px-5 pt-5 pb-4 bg-gradient-to-br from-emerald-600/25 via-slate-900 to-slate-900 border-b border-white/10">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                        <RefreshCw className={`w-5 h-5 ${otaApplying ? 'animate-spin' : ''}`} />
+                      </div>
+                      <div>
+                        <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                          {isMandatory ? 'Actualización obligatoria' : 'Nueva versión disponible'}
+                        </span>
+                        <h3 className="text-base font-extrabold text-white mt-1">
+                          GeoCam v{otaUpdate.remote?.version}
+                        </h3>
+                        <p className="text-[11px] text-slate-400 font-mono-tabular">
+                          Versión actual v{otaUpdate.currentVersion} → Nueva v{otaUpdate.remote?.version}
+                        </p>
+                      </div>
+                    </div>
+                    {!isMandatory && (
+                      <button
+                        type="button"
+                        onClick={() => setOtaDismissed(true)}
+                        aria-label="Cerrar aviso OTA"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  {otaUpdate.remote?.notes && (
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      {otaUpdate.remote.notes}
+                    </p>
+                  )}
+
+                  <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>¿Qué cambió en esta versión?</span>
+                    </p>
+                    <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {changeItems.map((item, idx) => {
+                        const isRemoved = /^se quitó|^eliminado/i.test(item.trim());
+                        const isAdded = /^se agregó|^nuevo/i.test(item.trim());
+                        return (
+                          <li key={idx} className="flex items-start gap-2 text-xs text-slate-200 leading-snug">
+                            <span
+                              className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                                isRemoved
+                                  ? 'bg-rose-400'
+                                  : isAdded
+                                  ? 'bg-emerald-400'
+                                  : 'bg-sky-400'
+                              }`}
+                            />
+                            <span>{item}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={otaApplying}
+                      onClick={() => {
+                        setOtaApplying(true);
+                        void applyOtaUpdate(otaUpdate.otaUrl);
+                      }}
+                      className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg cursor-pointer disabled:opacity-70"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${otaApplying ? 'animate-spin' : ''}`} />
+                      <span>
+                        {otaApplying
+                          ? 'Instalando actualización...'
+                          : isMandatory && !otaCountdownPaused && otaAutoCountdown !== null
+                          ? `Instalar ahora (automático en ${otaAutoCountdown}s)`
+                          : 'Instalar actualización ahora'}
+                      </span>
+                    </button>
+
+                    {isMandatory && !otaApplying && (
+                      <button
+                        type="button"
+                        onClick={() => setOtaCountdownPaused((prev) => !prev)}
+                        className="w-full py-1.5 text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        {otaCountdownPaused
+                          ? 'Reanudar instalación automática'
+                          : 'Pausar cuenta regresiva para leer los cambios'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+      {/* Post-Update "Qué cambió" Confirmation Modal (shown once right after a version upgrade) */}
+      {justUpdatedFrom &&
+        !showLocalCardSetup &&
+        otaUpdate?.status !== 'update_available' && (
+          <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-sm safe-area-shell flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-5 pt-5 pb-4 bg-gradient-to-br from-emerald-50 via-white to-white border-b border-slate-100 flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                    Actualización completada
+                  </span>
+                  <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                    GeoCam se actualizó a la v{CURRENT_APP_VERSION}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-mono-tabular">
+                    Desde v{justUpdatedFrom} → v{CURRENT_APP_VERSION}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-slate-600 leading-relaxed">{CURRENT_RELEASE_NOTES}</p>
+
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Novedades de esta versión</span>
+                  </p>
+                  <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {CURRENT_RELEASE_CHANGES.map((item, idx) => {
+                      const isRemoved = /^se quitó|^eliminado/i.test(item.trim());
+                      const isAdded = /^se agregó|^nuevo/i.test(item.trim());
+                      return (
+                        <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 leading-snug">
+                          <span
+                            className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                              isRemoved
+                                ? 'bg-rose-500'
+                                : isAdded
+                                ? 'bg-emerald-500'
+                                : 'bg-blue-500'
+                            }`}
+                          />
+                          <span>{item}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    markCurrentVersionSeen();
+                    setJustUpdatedFrom(null);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+                >
+                  Entendido, continuar
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-white truncate">
-              Actualización OTA disponible · v{otaUpdate.remote?.version}
-            </p>
-            <p className="text-[11px] text-slate-300 truncate">
-              {otaUpdate.remote?.notes || 'Nueva versión lista desde Vercel sin reinstalar APK.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={otaApplying}
-            onClick={() => {
-              setOtaApplying(true);
-              applyOtaUpdate(otaUpdate.otaUrl);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 cursor-pointer disabled:opacity-60"
-          >
-            {otaApplying ? 'Aplicando...' : 'Actualizar'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setOtaDismissed(true)}
-            aria-label="Cerrar aviso OTA"
-            className="p-1 text-slate-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+        )}
 
       {/* Toast Feedback */}
       {toastMsg && (

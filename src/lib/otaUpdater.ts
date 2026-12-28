@@ -1,12 +1,22 @@
-export const CURRENT_APP_VERSION = '2.6.0';
-export const CURRENT_BUILD_ID = '20261228.18';
+export const CURRENT_APP_VERSION = '2.6.2';
+export const CURRENT_BUILD_ID = '20261228.20';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
+export const CURRENT_RELEASE_NOTES =
+  'Nuevo botón "Compartir App" en el menú lateral para enviar el enlace de descarga directa del APK.';
+
+export const CURRENT_RELEASE_CHANGES: string[] = [
+  'Se agregó: botón "Compartir App" en el menú principal (tres rayitas) para enviar el enlace directo de descarga del APK por WhatsApp u otras apps.',
+  'Se agregó: actualizaciones automáticas y obligatorias al abrir la app con resumen claro de novedades.',
+  'Se mejoró: detección rápida de tiendas, locales y centros comerciales cercanos en "¿Dónde estoy?".',
+];
+
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';
 const OTA_LAST_CHECK_KEY = 'geocam_ota_last_check_v1';
+const OTA_LAST_SEEN_VERSION_KEY = 'geocam_last_seen_version_v1';
 
 export interface OtaManifest {
   app?: string;
@@ -15,7 +25,9 @@ export interface OtaManifest {
   channel?: string;
   releasedAt?: string;
   vercelUrl?: string;
+  mandatory?: boolean;
   notes?: string;
+  changes?: string[];
 }
 
 export interface OtaCheckResult {
@@ -88,6 +100,35 @@ export function getLastOtaCheckIso(): string {
   }
 }
 
+/**
+ * Checks if this device upgraded from a previous GeoCam version so we can show
+ * the brief "Qué cambió en esta versión" summary once after updating.
+ * Returns the previous version string if upgraded, or null for fresh installs / same version.
+ */
+export function detectJustUpdatedFromVersion(): string | null {
+  try {
+    const prev = localStorage.getItem(OTA_LAST_SEEN_VERSION_KEY);
+    if (!prev) {
+      localStorage.setItem(OTA_LAST_SEEN_VERSION_KEY, CURRENT_APP_VERSION);
+      return null;
+    }
+    if (prev !== CURRENT_APP_VERSION) {
+      return prev;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function markCurrentVersionSeen(): void {
+  try {
+    localStorage.setItem(OTA_LAST_SEEN_VERSION_KEY, CURRENT_APP_VERSION);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isNativeCapacitorApp(): boolean {
   if (typeof window === 'undefined') return false;
   const cap = (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor;
@@ -156,7 +197,11 @@ async function fetchManifestFrom(baseUrl: string): Promise<OtaManifest> {
       channel: data.channel || 'production',
       releasedAt: data.releasedAt,
       vercelUrl: data.vercelUrl || baseUrl,
+      mandatory: data.mandatory !== false,
       notes: data.notes,
+      changes: Array.isArray(data.changes)
+        ? data.changes.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        : undefined,
     };
   } finally {
     window.clearTimeout(timeout);

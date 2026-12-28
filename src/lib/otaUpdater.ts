@@ -1,8 +1,9 @@
-export const CURRENT_APP_VERSION = '2.5.8';
-export const CURRENT_BUILD_ID = '20261228.16';
+export const CURRENT_APP_VERSION = '2.5.9';
+export const CURRENT_BUILD_ID = '20261228.17';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
-export const PUBLIC_APK_PATH = '/downloads/GeoCam.apk';
+export const PUBLIC_APK_DOWNLOAD_URL =
+  'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';
 const OTA_LAST_CHECK_KEY = 'geocam_ota_last_check_v1';
@@ -54,10 +55,10 @@ export function getPublicAppUrl(): string {
 }
 
 /**
- * Direct HTTPS download URL for the hosted Android APK inside Vercel (`public/downloads/GeoCam.apk`).
+ * Direct HTTPS download URL for the hosted Android APK on GitHub Releases (supports APKs up to 2 GB).
  */
 export function getPublicApkDownloadUrl(): string {
-  return `${getPublicAppUrl()}${PUBLIC_APK_PATH}`;
+  return PUBLIC_APK_DOWNLOAD_URL;
 }
 
 export function setOtaBaseUrl(url: string): string {

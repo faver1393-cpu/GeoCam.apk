@@ -115,7 +115,7 @@ export const LocalCardSetupModal: React.FC<LocalCardSetupModalProps> = ({
     }
   }, [pendingJoinCode]);
 
-  const handleDownloadHostedApk = async () => {
+  const handleDownloadHostedApk = () => {
     if (downloadingApk) return;
     if (pendingJoinCode) {
       navigator.clipboard?.writeText(pendingJoinCode).catch(() => {});
@@ -123,31 +123,20 @@ export const LocalCardSetupModal: React.FC<LocalCardSetupModalProps> = ({
     setDownloadingApk(true);
     const apkUrl = getPublicApkDownloadUrl();
     try {
-      const probe = await fetch(apkUrl, {method: 'HEAD'});
-      const ct = (probe.headers.get('content-type') || '').toLowerCase();
-      if (probe.ok && !ct.includes('text/html')) {
-        const a = document.createElement('a');
-        a.href = apkUrl;
-        a.download = 'GeoCam.apk';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        onNotify(
-          pendingJoinCode
-            ? `Descargando GeoCam.apk. Tu código ${pendingJoinCode} ya quedó copiado para pegarlo al abrir la app.`
-            : 'Descargando GeoCam.apk...',
-        );
-      } else {
-        onNotify(
-          'El archivo GeoCam.apk aún no está subido en Vercel (public/downloads/GeoCam.apk). Puedes continuar aquí mismo.',
-        );
-      }
-    } catch {
+      const a = document.createElement('a');
+      a.href = apkUrl;
+      a.download = 'GeoCam.apk';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       onNotify(
-        'No se encontró el APK en el servidor. Puedes usar e instalar la app directamente desde aquí.',
+        pendingJoinCode
+          ? `Iniciando descarga de GeoCam.apk. Tu código ${pendingJoinCode} quedó copiado para pegarlo al abrir la app.`
+          : 'Iniciando descarga de GeoCam.apk...',
       );
     } finally {
-      setDownloadingApk(false);
+      window.setTimeout(() => setDownloadingApk(false), 1200);
     }
   };
 

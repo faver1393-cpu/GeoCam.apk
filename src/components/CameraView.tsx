@@ -257,6 +257,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [quickNoteOpen, setQuickNoteOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [refreshingNearby, setRefreshingNearby] = useState(false);
   const [addressDraft, setAddressDraft] = useState(telemetry.address);
   const [pdvDraft, setPdvDraft] = useState('');
   const [liveClockNow, setLiveClockNow] = useState<Date>(() => getEstimatedNetworkDate());
@@ -343,6 +344,32 @@ export const CameraView: React.FC<CameraViewProps> = ({
     telemetry.detectedMallName,
     template.id,
   ]);
+
+  // Auto-fetch nearby places when user opens "¿Dónde estoy?" and none are loaded yet
+  useEffect(() => {
+    if (!locationModalOpen) {
+      setRefreshingNearby(false);
+      return;
+    }
+    if (!telemetry.nearbyPlaces || telemetry.nearbyPlaces.length === 0) {
+      setRefreshingNearby(true);
+      onRefreshTelemetry();
+      const t = window.setTimeout(() => setRefreshingNearby(false), 3800);
+      return () => window.clearTimeout(t);
+    }
+  }, [locationModalOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (telemetry.nearbyPlaces && telemetry.nearbyPlaces.length > 0) {
+      setRefreshingNearby(false);
+    }
+  }, [telemetry.nearbyPlaces]);
+
+  const handleManualNearbyRefresh = useCallback(() => {
+    setRefreshingNearby(true);
+    onRefreshTelemetry();
+    window.setTimeout(() => setRefreshingNearby(false), 3800);
+  }, [onRefreshTelemetry]);
 
   // Pre-cache static mini-map in background whenever GPS coordinates update (eliminates shutter wait)
   useEffect(() => {
@@ -2222,11 +2249,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={onRefreshTelemetry}
+                onClick={handleManualNearbyRefresh}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Detectar GPS</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingNearby ? 'animate-spin' : ''}`} />
+                <span>{refreshingNearby ? 'Buscando...' : 'Detectar GPS'}</span>
               </button>
             </div>
 
@@ -2277,15 +2304,15 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={onRefreshTelemetry}
+                      onClick={handleManualNearbyRefresh}
                       className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer shrink-0"
                     >
-                      Actualizar lugares
+                      {refreshingNearby ? 'Buscando lugares...' : 'Actualizar lugares'}
                     </button>
                   </div>
                   {suggestions.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
-                      {suggestions.slice(0, 10).map((name) => {
+                      {suggestions.slice(0, 12).map((name) => {
                         const selected = pdvDraft.trim().toLowerCase() === name.toLowerCase();
                         return (
                           <button
@@ -2305,8 +2332,9 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     </div>
                   ) : (
                     <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                      Toca <strong>Actualizar lugares</strong> para buscar tiendas, locales y centros
-                      comerciales cerca de tu GPS.
+                      {refreshingNearby
+                        ? 'Buscando locales, tiendas y centros comerciales cercanos a tu GPS...'
+                        : 'Toca Actualizar lugares para buscar tiendas, locales y centros comerciales cerca de tu GPS.'}
                     </p>
                   )}
                 </div>

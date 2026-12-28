@@ -461,6 +461,7 @@ export default function App() {
     gpsStatus: 'searching',
   });
   const lastGeoLookupRef = useRef<{lat: number; lng: number; at: number} | null>(null);
+  const latestCoordsRef = useRef<{lat: number; lng: number} | null>(null);
   const manualPdvOverrideRef = useRef<string | null>(null);
   const lastAutoPdvRef = useRef<string>('');
 
@@ -902,6 +903,19 @@ export default function App() {
   // Live GPS + Reverse Geocoding + Weather + Compass Azimuth
   const refreshTelemetry = useCallback(
     (force = true) => {
+      if (force) {
+        manualPdvOverrideRef.current = null;
+        // Immediately refresh nearby places & address using already-known GPS coordinates
+        // so indoor users don't wait 8-12s for a cold high-accuracy satellite lock.
+        if (latestCoordsRef.current) {
+          void resolveLocationMetadata(
+            latestCoordsRef.current.lat,
+            latestCoordsRef.current.lng,
+            true,
+          );
+        }
+      }
+
       if (!navigator.geolocation) {
         setTelemetry((prev) => ({
           ...prev,
@@ -911,31 +925,47 @@ export default function App() {
         return;
       }
 
-      if (force) {
-        manualPdvOverrideRef.current = null;
-      }
+      const applyPosition = async (pos: GeolocationPosition) => {
+        const {latitude, longitude, accuracy, altitude} = pos.coords;
+        latestCoordsRef.current = {lat: latitude, lng: longitude};
+        setTelemetry((prev) => ({
+          ...prev,
+          lat: latitude,
+          lng: longitude,
+          accuracyM: accuracy,
+          altitudeM: altitude,
+          gpsStatus: 'locked',
+        }));
+        await resolveLocationMetadata(latitude, longitude, force);
+      };
 
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const {latitude, longitude, accuracy, altitude} = pos.coords;
-          setTelemetry((prev) => ({
-            ...prev,
-            lat: latitude,
-            lng: longitude,
-            accuracyM: accuracy,
-            altitudeM: altitude,
-            gpsStatus: 'locked',
-          }));
-          await resolveLocationMetadata(latitude, longitude, force);
+        applyPosition,
+        (err) => {
+          // If permission was explicitly denied, report it; otherwise retry with indoor Wi-Fi/network location
+          if (err && err.code === 1) {
+            setTelemetry((prev) => ({
+              ...prev,
+              gpsStatus: 'denied',
+              address: 'Permiso GPS desactivado (toca el pin para ajustar)',
+            }));
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            applyPosition,
+            () => {
+              if (!latestCoordsRef.current) {
+                setTelemetry((prev) => ({
+                  ...prev,
+                  gpsStatus: 'denied',
+                  address: 'No se pudo obtener señal GPS (toca el pin para ajustar)',
+                }));
+              }
+            },
+            {enableHighAccuracy: false, timeout: 8000, maximumAge: 60000},
+          );
         },
-        () => {
-          setTelemetry((prev) => ({
-            ...prev,
-            gpsStatus: 'denied',
-            address: 'Permiso GPS desactivado (toca el pin para ajustar)',
-          }));
-        },
-        {enableHighAccuracy: true, timeout: 12000, maximumAge: force ? 0 : 15000},
+        {enableHighAccuracy: true, timeout: 7000, maximumAge: force ? 5000 : 15000},
       );
     },
     [resolveLocationMetadata],
@@ -1007,6 +1037,7 @@ export default function App() {
     const watchId = navigator.geolocation?.watchPosition(
       (pos) => {
         const {latitude, longitude, accuracy, altitude} = pos.coords;
+        latestCoordsRef.current = {lat: latitude, lng: longitude};
         setTelemetry((prev) => ({
           ...prev,
           lat: latitude,

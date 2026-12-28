@@ -1,5 +1,5 @@
-export const CURRENT_APP_VERSION = '2.5.9';
-export const CURRENT_BUILD_ID = '20261228.17';
+export const CURRENT_APP_VERSION = '2.6.0';
+export const CURRENT_BUILD_ID = '20261228.18';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =

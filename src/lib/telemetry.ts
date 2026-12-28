@@ -7,6 +7,7 @@ const nearbyPdvCache = new Map<
   {detectedPlaceName: string; detectedMallName: string; nearbyPlaces: NearbyPlaceCandidate[]}
 >();
 const nearbyPdvFailedAt = new Map<string, number>();
+let serverNearbyApiUnavailable = false;
 
 function isJsonResponse(res: Response): boolean {
   const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -317,11 +318,11 @@ async function fetchNearbyPdvViaOverpass(
   lat: number,
   lng: number,
 ): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
-  const query = `[out:json][timeout:7];(nwr(around:350,${lat},${lng})["name"]["shop"];nwr(around:350,${lat},${lng})["name"]["amenity"];nwr(around:350,${lat},${lng})["name"]["office"];nwr(around:350,${lat},${lng})["name"]["building"];nwr(around:350,${lat},${lng})["name"]["leisure"];nwr(around:350,${lat},${lng})["name"]["tourism"];nwr(around:350,${lat},${lng})["name"]["healthcare"];);out center 25;`;
+  const query = `[out:json][timeout:4];(nwr(around:350,${lat},${lng})["name"]["shop"];nwr(around:350,${lat},${lng})["name"]["amenity"];nwr(around:350,${lat},${lng})["name"]["office"];nwr(around:350,${lat},${lng})["name"]["building"];nwr(around:350,${lat},${lng})["name"]["leisure"];nwr(around:350,${lat},${lng})["name"]["tourism"];nwr(around:350,${lat},${lng})["name"]["healthcare"];);out center 25;`;
 
-  for (const endpoint of OVERPASS_MIRRORS) {
+  for (const endpoint of OVERPASS_MIRRORS.slice(0, 2)) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6500);
+    const timer = window.setTimeout(() => controller.abort(), 3200);
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -433,6 +434,64 @@ async function fetchNearbyPdvViaPhoton(
   }
 }
 
+/**
+ * Fast, CORS-enabled ArcGIS World Geocoder POI lookup (works directly on Android APK & Vercel without API key).
+ */
+async function fetchNearbyPdvViaArcGis(
+  lat: number,
+  lng: number,
+): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const url =
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates` +
+      `?f=json&location=${encodeURIComponent(`${lng},${lat}`)}` +
+      `&category=${encodeURIComponent('POI,Shopping Center,Coffee Shop,Food,Shops and Service')}` +
+      `&maxLocations=18&outFields=PlaceName,Place_addr,Type`;
+    const res = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: controller.signal,
+    });
+    if (!res.ok || !isJsonResponse(res)) return [];
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        address?: string;
+        location?: {x?: number; y?: number};
+        attributes?: {
+          PlaceName?: string;
+          Place_addr?: string;
+          Type?: string;
+        };
+      }>;
+    };
+
+    const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+    for (const cand of data.candidates || []) {
+      const attrs = cand.attributes || {};
+      const name = (attrs.PlaceName || cand.address || '').trim();
+      if (!name || name.length < 2) continue;
+      const cLng = typeof cand.location?.x === 'number' ? cand.location.x : lng;
+      const cLat = typeof cand.location?.y === 'number' ? cand.location.y : lat;
+      const dist = Math.hypot(cLat - lat, cLng - lng);
+      // Keep candidates within ~1.1 km
+      if (dist > 0.01) continue;
+      const typeHint = (attrs.Type || '').trim();
+      const {isBrand, isMall} = classifyPlace(name, typeHint);
+      const subtitle =
+        (attrs.Place_addr || '').trim() ||
+        typeHint ||
+        'Cerca de tu ubicación';
+      ranked.push({name, subtitle, isMall, isBrand, dist});
+    }
+    return ranked;
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function fetchNearbyPdvServer(
   lat: number,
   lng: number,
@@ -453,41 +512,47 @@ export async function fetchNearbyPdvServer(
   }
 
   // Tier 1: Server-side Google Places proxy (when Express server.ts is active)
-  try {
-    const res = await fetch('/api/maps/nearby-pdv', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({lat, lng}),
-    });
-    if (res.status === 429) {
-      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-    } else if (res.ok && isJsonResponse(res)) {
-      const data = (await res.json()) as {
-        detectedPlaceName?: string;
-        detectedMallName?: string;
-        nearbyPlaces?: NearbyPlaceCandidate[];
-      };
-      const result = {
-        detectedPlaceName: (data.detectedPlaceName || '').trim(),
-        detectedMallName: (data.detectedMallName || '').trim(),
-        nearbyPlaces: Array.isArray(data.nearbyPlaces) ? data.nearbyPlaces : [],
-      };
-      if (result.detectedPlaceName || result.nearbyPlaces.length > 0) {
-        nearbyPdvCache.set(key, result);
-        return result;
+  if (!serverNearbyApiUnavailable) {
+    try {
+      const res = await fetch('/api/maps/nearby-pdv', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({lat, lng}),
+      });
+      if (res.status === 429) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      } else if (res.status === 404 || res.status === 405 || !isJsonResponse(res)) {
+        serverNearbyApiUnavailable = true;
+      } else if (res.ok) {
+        const data = (await res.json()) as {
+          detectedPlaceName?: string;
+          detectedMallName?: string;
+          nearbyPlaces?: NearbyPlaceCandidate[];
+        };
+        const result = {
+          detectedPlaceName: (data.detectedPlaceName || '').trim(),
+          detectedMallName: (data.detectedMallName || '').trim(),
+          nearbyPlaces: Array.isArray(data.nearbyPlaces) ? data.nearbyPlaces : [],
+        };
+        if (result.detectedPlaceName || result.nearbyPlaces.length > 0) {
+          nearbyPdvCache.set(key, result);
+          return result;
+        }
       }
+    } catch {
+      // Fall through to direct client-side POI providers on Vercel / Android APK
     }
-  } catch {
-    // Fall through to direct client-side POI providers on Vercel / Android APK
   }
 
-  // Tier 2: Parallel OpenStreetMap Overpass (multi-mirror) + Komoot Photon nearby POIs
-  const [overpassRes, photonRes] = await Promise.allSettled([
+  // Tier 2: Parallel ArcGIS World Geocoder + OpenStreetMap Overpass + Komoot Photon nearby POIs
+  const [arcgisRes, overpassRes, photonRes] = await Promise.allSettled([
+    fetchNearbyPdvViaArcGis(lat, lng),
     fetchNearbyPdvViaOverpass(lat, lng),
     fetchNearbyPdvViaPhoton(lat, lng),
   ]);
 
   const combined = [
+    ...(arcgisRes.status === 'fulfilled' ? arcgisRes.value : []),
     ...(overpassRes.status === 'fulfilled' ? overpassRes.value : []),
     ...(photonRes.status === 'fulfilled' ? photonRes.value : []),
   ];

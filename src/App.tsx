@@ -12,6 +12,7 @@ import {
   Images,
   LayoutDashboard,
   RefreshCw,
+  ScanLine,
   Settings,
   Share2,
   ShieldCheck,
@@ -110,6 +111,7 @@ import {
   type AlbumCameraBinding,
   type PendingAlbumCapture,
 } from './components/PhotoAlbumView';
+import {DocumentScannerView} from './components/DocumentScannerView';
 import {
   LocalCardSetupModal,
   ONBOARDING_RESUME_WORKSPACE_KEY,
@@ -129,6 +131,7 @@ import {
 } from './lib/otaUpdater';
 import {
   applyAppIconChoice,
+  applyUiThemeCssVars,
   getAppIconOption,
   getUiTheme,
   pushGeoCamBackGuard,
@@ -308,11 +311,24 @@ function hydrateTemplate(parsed: Partial<WatermarkTemplate>): WatermarkTemplate 
   };
 }
 
+const THEME_COOKIE_MINT_MIGRATION_KEY = 'geocam_theme_v2_cookie_mint_migrated';
+
 function loadStoredSettings(): CameraSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_CAMERA_SETTINGS;
-    return {...DEFAULT_CAMERA_SETTINGS, ...JSON.parse(raw)};
+    const merged: CameraSettings = {...DEFAULT_CAMERA_SETTINGS, ...JSON.parse(raw)};
+    if (localStorage.getItem(THEME_COOKIE_MINT_MIGRATION_KEY) !== '1') {
+      localStorage.setItem(THEME_COOKIE_MINT_MIGRATION_KEY, '1');
+      if (!merged.uiTheme || merged.uiTheme === 'popsy_magenta') {
+        merged.uiTheme = 'cookie_mint';
+      }
+      if (!merged.appIconColor || merged.appIconColor === 'magenta') {
+        merged.appIconColor = 'verde';
+      }
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return DEFAULT_CAMERA_SETTINGS;
   }
@@ -530,6 +546,11 @@ export default function App() {
     const t = window.setTimeout(() => setToastMsg(''), 3600);
     return () => window.clearTimeout(t);
   }, [toastMsg]);
+
+  // Sync global CSS custom properties with active UI theme color
+  useEffect(() => {
+    applyUiThemeCssVars(settings.uiTheme);
+  }, [settings.uiTheme]);
 
   // Listen for Google Maps Demo Key Quota Exceeded events
   useEffect(() => {
@@ -2019,10 +2040,12 @@ export default function App() {
     }
   };
 
-  // Handle Camera 5-mode switch
+  // Handle Camera 3-mode dock switch (Video / Foto / Escáner) + legacy routes
   const handleSelectCameraMode = (m: CameraMode) => {
     setCameraMode(m);
-    if (m === 'reports') {
+    if (m === 'scanner') {
+      setSection('scanner');
+    } else if (m === 'reports') {
       setSection('reports');
     } else if (m === 'checklist') {
       setSection('checklists');
@@ -2177,11 +2200,12 @@ export default function App() {
 
   const NAV_ITEMS: Array<{id: AppSection; label: string; icon: React.ComponentType<{className?: string}>}> = [
     {id: 'camera', label: 'Cámara', icon: Camera},
+    {id: 'scanner', label: 'Escáner PDF', icon: ScanLine},
     {id: 'photo_album', label: 'Álbum de Fotos', icon: Images},
     {id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
     {id: 'teamspace', label: 'Teamspace', icon: LayoutDashboard},
-    {id: 'attendance', label: 'Asistencia', icon: Clock},
-    {id: 'reports', label: 'Informes', icon: FileText},
+    {id: 'attendance', label: 'Checador / Asistencia', icon: Clock},
+    {id: 'reports', label: 'Informes y Descargas', icon: FileText},
     {id: 'verify', label: 'Verificar', icon: ShieldCheck},
     {id: 'settings', label: 'Ajustes', icon: Settings},
   ];
@@ -2395,6 +2419,27 @@ export default function App() {
               />
             )}
 
+            {section === 'scanner' && (
+              <DocumentScannerView
+                uiThemePreset={settings.uiTheme}
+                isSignedIn={Boolean(user)}
+                driveToken={driveToken || getDriveAccessToken()}
+                onRequestDriveAuth={async () => {
+                  const res = await signInWithGoogleWorkspace(true);
+                  if (res.accessToken) {
+                    setDriveToken(res.accessToken);
+                    return res.accessToken;
+                  }
+                  return getDriveAccessToken();
+                }}
+                onBackToCamera={() => {
+                  setCameraMode('photo');
+                  setSection('camera');
+                }}
+                onNotify={showToast}
+              />
+            )}
+
             {section === 'photo_album' && (
               <PhotoAlbumView
                 captures={captures}
@@ -2412,12 +2457,14 @@ export default function App() {
                 onConsumePendingAlbumCapture={() => setPendingAlbumCapture(null)}
                 onLaunchCameraForSlot={(binding) => {
                   // Auto-select matching corporate brand watermark (Popsy or Juan Valdez) & PDV label
+                  // Photo Album captures include ONLY geolocation watermark (NO business card footer)
                   const presetId = binding.marca === 'JUAN_VALDEZ' ? 'juan_valdez' : 'popsy';
                   const presetBase = hydrateTemplate(TEMPLATE_PRESETS[presetId]);
                   const nextTemplate: WatermarkTemplate = {
                     ...presetBase,
                     businessCard: {
                       ...presetBase.businessCard,
+                      enabled: false,
                       title: corporateProfile.title || presetBase.businessCard.title,
                       subtitle: corporateProfile.fullName || presetBase.businessCard.subtitle,
                       phone: corporateProfile.phone || presetBase.businessCard.phone,
@@ -2439,7 +2486,7 @@ export default function App() {
                   setCameraMode('photo');
                   setSection('camera');
                   refreshTelemetry(true);
-                  showToast(`Cámara lista · ${binding.nombrePdv} · ${binding.ranura}`);
+                  showToast(`Cámara lista (solo geolocalización) · ${binding.nombrePdv} · ${binding.ranura}`);
                 }}
                 onBackToCamera={() => {
                   setCameraMode('photo');
@@ -2753,8 +2800,11 @@ export default function App() {
         onJoinTeam={handleJoinTeamAndSwitch}
         onOpenSettings={() => setSection('settings')}
         onOpenTeamspace={() => setSection('teamspace')}
+        onOpenScanner={() => setSection('scanner')}
         onOpenPhotoAlbum={() => setSection('photo_album')}
         onOpenChecklists={() => setSection('checklists')}
+        onOpenAttendance={() => setSection('attendance')}
+        onOpenReports={() => setSection('reports')}
         unreadChecklistsCount={unreadNotificationCount}
         onSignOut={async () => {
           setDrawerOpen(false);
@@ -2927,8 +2977,8 @@ export default function App() {
         hasDriveToken={Boolean(driveToken)}
         signingIn={signingIn}
         activeTeam={activeTeam}
-        uiThemePreset={settings.uiTheme || 'popsy_magenta'}
-        appIconColor={settings.appIconColor || 'magenta'}
+        uiThemePreset={settings.uiTheme || 'cookie_mint'}
+        appIconColor={settings.appIconColor || 'verde'}
         onSelectUiTheme={(preset) => {
           setSettings((prev) => ({...prev, uiTheme: preset}));
         }}

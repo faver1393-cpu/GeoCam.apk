@@ -1,17 +1,19 @@
-export const CURRENT_APP_VERSION = '2.6.7';
-export const CURRENT_BUILD_ID = '20270101.04';
+export const CURRENT_APP_VERSION = '2.6.8';
+export const CURRENT_BUILD_ID = '20270101.05';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Álbum de Fotos Costa Sur conectado automáticamente sin solicitar URL, y nuevo creador automático en Google Drive para que nuevos usuarios generen su propio documento con las 4 hojas (Config, PDVs, Fotos y Emisiones).';
+  'Nuevo módulo Escáner PDF estilo CamScanner sin marca de agua (recorte de bordes, filtros Color Mágico/Magia Pro/B&N/Sepia, OCR, firma, carpetas, PIN y respaldo en Drive o local), identidad Verde Cookie Jaar por defecto con selector rápido de colores, Álbum de Fotos solo con geolocalización y barra inferior limpia (Video, Foto y Escáner).';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se configuró: conexión directa y automática al servidor oficial del Álbum de Fotos (Distrito Costa Sur) sin tener que pegar la URL.',
-  'Se agregó: creador automático en Google Drive para nuevos usuarios o distritos que genera su carpeta raíz, subcarpetas Fotos/Presentaciones y Google Sheets con estructura completa (Config, PDVs, Fotos y Emisiones).',
-  'Se agregó: plantilla lista de Codigo.gs copiable en 1 clic y descarga .xlsx sin conexión desde "Mi Documento" en Álbum de Fotos.',
+  'Se agregó: Escáner PDF profesional sin marca de agua con detección automática de bordes, recorte de perspectiva, modo lote multipágina, escaneo de Cédula/ID doble cara, filtros (Color Mágico, Magia Pro, Blanco y Negro, Grises, Sepia, Aclarar), extracción de texto OCR, firma electrónica, bloqueo con PIN y exportación a PDF/JPG/ZIP.',
+  'Se mejoró: guardado automático local de documentos escaneados cuando trabajas sin iniciar sesión, y respaldo en Google Drive (GeoCam / Escáner PDF) con 1 toque.',
+  'Se cambió: identidad visual moderna en Verde Cookie Jaar por defecto en toda la app, con selector rápido de colores en el menú lateral (Verde, Magenta, Rojo, Ámbar y Azul).',
+  'Se ajustó: Álbum de Fotos ahora toma capturas limpias únicamente con la marca de agua de geolocalización (sin tarjeta de visita).',
+  'Se reorganizó: la barra inferior de cámara ahora deja solo Video, Foto y Escáner; Checador y Informes/Descargas pasaron al menú lateral.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

@@ -424,7 +424,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-2">
               {UI_THEME_LIST.map((themeItem) => {
-                const active = (settings.uiTheme || 'popsy_magenta') === themeItem.id;
+                const active = (settings.uiTheme || 'cookie_mint') === themeItem.id;
                 return (
                   <button
                     key={themeItem.id}
@@ -465,7 +465,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {APP_ICON_OPTIONS.map((iconOpt) => {
-                const active = (settings.appIconColor || 'magenta') === iconOpt.id;
+                const active = (settings.appIconColor || 'verde') === iconOpt.id;
                 return (
                   <button
                     key={iconOpt.id}

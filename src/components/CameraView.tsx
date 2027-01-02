@@ -16,6 +16,7 @@ import {
   MapPin,
   Menu,
   RefreshCw,
+  ScanLine,
   ShieldCheck,
   SlidersHorizontal,
   Square,
@@ -1018,14 +1019,16 @@ export const CameraView: React.FC<CameraViewProps> = ({
       }
 
       // 3. Use pre-cached mini-map & logos (zero network wait!)
+      // Photo Album captures must ONLY include the geolocation watermark (no bottom business card)
+      const suppressBusinessCard = Boolean(albumBinding);
       const miniMapImg = template.showMiniMap ? cachedMiniMapRef.current.img : null;
       const logoImg = template.showLogo ? cachedLogoRef.current : null;
       const avatarImg =
-        template.businessCard.enabled && template.businessCard.showAvatar
+        !suppressBusinessCard && template.businessCard.enabled && template.businessCard.showAvatar
           ? cachedAvatarRef.current
           : null;
       const businessLogoImg =
-        template.businessCard.enabled && template.businessCard.showLogo
+        !suppressBusinessCard && template.businessCard.enabled && template.businessCard.showLogo
           ? cachedBizLogoRef.current
           : null;
 
@@ -1037,7 +1040,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
           : checklistBinding?.phase === 'after'
           ? 'DESPUÉS'
           : '';
-      const effectiveTemplate: WatermarkTemplate =
+      const baseEffectiveTemplate: WatermarkTemplate =
         mode === 'attendance'
           ? {
               ...template,
@@ -1054,6 +1057,16 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 : {accentColor: checklistBinding?.phase === 'after' ? '#10B981' : '#F59E0B'}),
             }
           : template;
+
+      const effectiveTemplate: WatermarkTemplate = suppressBusinessCard
+        ? {
+            ...baseEffectiveTemplate,
+            businessCard: {
+              ...baseEffectiveTemplate.businessCard,
+              enabled: false,
+            },
+          }
+        : baseEffectiveTemplate;
 
       const snapshotTelemetry: TelemetrySnapshot = {
         ...telemetry,
@@ -1311,12 +1324,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
   const strictCameraOnly = Boolean(activeTeam?.cameraOnlyStrict || activeProject?.cameraOnlyStrict);
 
-  const MODE_TABS: Array<{id: CameraMode; label: string}> = [
-    {id: 'reports', label: 'Informes'},
-    {id: 'video', label: 'Video'},
-    {id: 'photo', label: 'Foto'},
-    {id: 'attendance', label: 'Checador'},
-    {id: 'checklist', label: 'Checklist'},
+  const MODE_TABS: Array<{
+    id: CameraMode;
+    label: string;
+    icon: React.ComponentType<{className?: string}>;
+  }> = [
+    {id: 'video', label: 'Video', icon: Video},
+    {id: 'photo', label: 'Foto', icon: Camera},
+    {id: 'scanner', label: 'Escáner', icon: ScanLine},
   ];
 
   return (
@@ -1756,7 +1771,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
         </div>
       )}
 
-      {/* Optional Costa Sur Photo Album Slot Binding Banner */}
+      {/* Optional Costa Sur Photo Album Slot Binding Banner (Geolocation watermark only, no business card) */}
       {albumBinding && (
         <div
           className={`px-4 py-2 flex items-center justify-between gap-2 text-xs text-white shrink-0 ${
@@ -1766,7 +1781,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Store className="w-4 h-4 shrink-0" />
             <span className="truncate font-semibold">
-              ÁLBUM COSTA SUR · <strong>{albumBinding.nombrePdv}</strong> · {albumBinding.ranura}
+              ÁLBUM · <strong>{albumBinding.nombrePdv}</strong> · {albumBinding.ranura} · Solo geolocalización
             </span>
           </div>
           {onClearAlbumBinding && (
@@ -2158,8 +2173,8 @@ export const CameraView: React.FC<CameraViewProps> = ({
             })()}
         </div>
 
-        {/* Live White Bottom Business Card Footer ("Tarjeta de Visita") — matches burned capture 1:1 */}
-        {template.id !== 'none' && template.businessCard.enabled && (
+        {/* Live White Bottom Business Card Footer ("Tarjeta de Visita") — hidden for Photo Album captures */}
+        {template.id !== 'none' && template.businessCard.enabled && !albumBinding && (
           <BusinessCardFooterBar
             template={template}
             authorName={authorName}
@@ -2246,10 +2261,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
           </button>
         </div>
 
-        {/* Modern 5-Mode Segmented Android Dock (Informes | Video | Foto | Checador | Checklists) */}
-        <div className="px-2.5 pb-2.5 pt-0.5 max-w-md w-full mx-auto">
-          <nav className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/[0.09] backdrop-blur-md">
+        {/* Clean 3-Mode Ergonomic Segmented Dock (Video | Foto | Escáner) */}
+        <div className="px-4 pb-3 pt-1 max-w-md w-full mx-auto">
+          <nav className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/[0.07] border border-white/[0.11] backdrop-blur-md">
             {MODE_TABS.map((tab) => {
+              const Icon = tab.icon;
               const active = mode === tab.id;
               return (
                 <button
@@ -2260,18 +2276,16 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     active
                       ? {
                           background: uiTheme.activeBg,
-                          boxShadow: `0 4px 14px ${uiTheme.glow}`,
+                          boxShadow: `0 6px 18px ${uiTheme.glow}`,
                         }
                       : undefined
                   }
-                  className={`min-h-[38px] px-1 py-1.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 relative flex items-center justify-center whitespace-nowrap cursor-pointer ${
-                    active ? 'text-white' : 'text-slate-300/85 hover:text-white hover:bg-white/[0.06]'
+                  className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 relative flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    active ? 'text-white' : 'text-slate-300/90 hover:text-white hover:bg-white/[0.07]'
                   }`}
                 >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{tab.label}</span>
-                  {tab.id === 'checklist' && unreadNotificationCount > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#0B101D] absolute top-1 right-1" />
-                  )}
                 </button>
               );
             })}

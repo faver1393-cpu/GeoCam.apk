@@ -1,9 +1,10 @@
 export type UiThemePreset =
-  | 'popsy_magenta'
   | 'cookie_mint'
-  | 'dual_brand'
+  | 'popsy_magenta'
   | 'crimson_red'
-  | 'classic_amber';
+  | 'dual_brand'
+  | 'classic_amber'
+  | 'ocean_slate';
 
 export interface UiThemeConfig {
   id: UiThemePreset;
@@ -18,98 +19,143 @@ export interface UiThemeConfig {
   softBorder: string;
   textOnDark: string;
   textOnLight: string;
+  surfaceTint: string;
   swatchStyle: {background: string};
 }
 
 export const UI_THEMES: Record<UiThemePreset, UiThemeConfig> = {
-  popsy_magenta: {
-    id: 'popsy_magenta',
-    label: 'Magenta',
-    subtitle: 'Vibrante y elegante',
-    primary: '#D81B60',
-    primaryDeep: '#AD1457',
-    secondary: '#F06292',
-    glow: 'rgba(216, 27, 96, 0.42)',
-    activeBg: 'linear-gradient(135deg, #E91E63 0%, #C2185B 100%)',
-    softBg: 'rgba(216, 27, 96, 0.22)',
-    softBorder: 'rgba(240, 98, 146, 0.48)',
-    textOnDark: '#F8BBD0',
-    textOnLight: '#AD1457',
-    swatchStyle: {background: 'linear-gradient(135deg, #EC407A 0%, #AD1457 100%)'},
-  },
   cookie_mint: {
     id: 'cookie_mint',
-    label: 'Verde',
-    subtitle: 'Fresco y moderno',
+    label: 'Verde Cookie Jaar',
+    subtitle: 'Identidad oficial · Fresco y elegante',
     primary: '#00897B',
-    primaryDeep: '#00695C',
-    secondary: '#4DB6AC',
-    glow: 'rgba(77, 182, 172, 0.40)',
-    activeBg: 'linear-gradient(135deg, #26A69A 0%, #00897B 100%)',
-    softBg: 'rgba(38, 166, 154, 0.22)',
-    softBorder: 'rgba(100, 216, 203, 0.48)',
+    primaryDeep: '#005B4F',
+    secondary: '#26A69A',
+    glow: 'rgba(0, 137, 123, 0.38)',
+    activeBg: 'linear-gradient(135deg, #10A393 0%, #00695C 100%)',
+    softBg: 'rgba(0, 137, 123, 0.14)',
+    softBorder: 'rgba(38, 166, 154, 0.42)',
     textOnDark: '#80CBC4',
     textOnLight: '#00695C',
-    swatchStyle: {background: 'linear-gradient(135deg, #4DB6AC 0%, #00796B 100%)'},
+    surfaceTint: '#F0F9F7',
+    swatchStyle: {background: 'linear-gradient(135deg, #26A69A 0%, #00695C 100%)'},
   },
-  dual_brand: {
-    id: 'dual_brand',
-    label: 'Magenta + Verde',
-    subtitle: 'Dúo vibrante',
-    primary: '#D81B60',
-    primaryDeep: '#00897B',
-    secondary: '#4DB6AC',
-    glow: 'rgba(216, 27, 96, 0.36)',
-    activeBg: 'linear-gradient(135deg, #D81B60 0%, #26A69A 100%)',
-    softBg: 'rgba(216, 27, 96, 0.18)',
-    softBorder: 'rgba(77, 182, 172, 0.50)',
-    textOnDark: '#80CBC4',
+  popsy_magenta: {
+    id: 'popsy_magenta',
+    label: 'Magenta Popsy',
+    subtitle: 'Vibrante y sofisticado',
+    primary: '#C8105E',
+    primaryDeep: '#9B0A47',
+    secondary: '#EC407A',
+    glow: 'rgba(200, 16, 94, 0.38)',
+    activeBg: 'linear-gradient(135deg, #E91E63 0%, #AD1457 100%)',
+    softBg: 'rgba(200, 16, 94, 0.13)',
+    softBorder: 'rgba(236, 64, 122, 0.42)',
+    textOnDark: '#F8BBD0',
     textOnLight: '#AD1457',
-    swatchStyle: {background: 'linear-gradient(135deg, #D81B60 0%, #4DB6AC 100%)'},
+    surfaceTint: '#FDF2F6',
+    swatchStyle: {background: 'linear-gradient(135deg, #EC407A 0%, #AD1457 100%)'},
   },
   crimson_red: {
     id: 'crimson_red',
-    label: 'Rojo',
-    subtitle: 'Intenso y clásico',
+    label: 'Rojo Juan Valdez',
+    subtitle: 'Clásico y contundente',
     primary: '#C8102E',
-    primaryDeep: '#9E0B23',
+    primaryDeep: '#960A21',
     secondary: '#EF5350',
-    glow: 'rgba(200, 16, 46, 0.42)',
-    activeBg: 'linear-gradient(135deg, #D61F26 0%, #A40E21 100%)',
-    softBg: 'rgba(200, 16, 46, 0.22)',
-    softBorder: 'rgba(239, 83, 80, 0.50)',
+    glow: 'rgba(200, 16, 46, 0.38)',
+    activeBg: 'linear-gradient(135deg, #D61F26 0%, #9E0B23 100%)',
+    softBg: 'rgba(200, 16, 46, 0.13)',
+    softBorder: 'rgba(239, 83, 80, 0.42)',
     textOnDark: '#FFCDD2',
     textOnLight: '#A40E21',
-    swatchStyle: {background: 'linear-gradient(135deg, #E53935 0%, #9E0B23 100%)'},
+    surfaceTint: '#FEF3F4',
+    swatchStyle: {background: 'linear-gradient(135deg, #E53935 0%, #960A21 100%)'},
+  },
+  dual_brand: {
+    id: 'dual_brand',
+    label: 'Verde + Magenta',
+    subtitle: 'Dúo corporativo',
+    primary: '#00897B',
+    primaryDeep: '#C2185B',
+    secondary: '#4DB6AC',
+    glow: 'rgba(0, 137, 123, 0.34)',
+    activeBg: 'linear-gradient(135deg, #00897B 0%, #C8105E 100%)',
+    softBg: 'rgba(0, 137, 123, 0.14)',
+    softBorder: 'rgba(200, 16, 94, 0.36)',
+    textOnDark: '#80CBC4',
+    textOnLight: '#00695C',
+    surfaceTint: '#F2F9F8',
+    swatchStyle: {background: 'linear-gradient(135deg, #00897B 0%, #C8105E 100%)'},
   },
   classic_amber: {
     id: 'classic_amber',
-    label: 'Ámbar',
-    subtitle: 'Dorado de alto contraste',
+    label: 'Ámbar Dorado',
+    subtitle: 'Alto contraste en campo',
     primary: '#D97706',
     primaryDeep: '#B45309',
     secondary: '#FBBF24',
-    glow: 'rgba(245, 158, 11, 0.38)',
-    activeBg: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-    softBg: 'rgba(245, 158, 11, 0.22)',
-    softBorder: 'rgba(251, 191, 36, 0.48)',
-    textOnDark: '#FCD34D',
+    glow: 'rgba(217, 119, 6, 0.36)',
+    activeBg: 'linear-gradient(135deg, #F59E0B 0%, #B45309 100%)',
+    softBg: 'rgba(217, 119, 6, 0.14)',
+    softBorder: 'rgba(251, 191, 36, 0.44)',
+    textOnDark: '#FDE68A',
     textOnLight: '#B45309',
-    swatchStyle: {background: 'linear-gradient(135deg, #FBBF24 0%, #D97706 100%)'},
+    surfaceTint: '#FFFBEB',
+    swatchStyle: {background: 'linear-gradient(135deg, #FBBF24 0%, #B45309 100%)'},
+  },
+  ocean_slate: {
+    id: 'ocean_slate',
+    label: 'Azul Ejecutivo',
+    subtitle: 'Limpio y minimalista',
+    primary: '#1D4ED8',
+    primaryDeep: '#1E3A8A',
+    secondary: '#60A5FA',
+    glow: 'rgba(29, 78, 216, 0.36)',
+    activeBg: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)',
+    softBg: 'rgba(37, 99, 235, 0.13)',
+    softBorder: 'rgba(96, 165, 250, 0.44)',
+    textOnDark: '#BFDBFE',
+    textOnLight: '#1E40AF',
+    surfaceTint: '#EFF6FF',
+    swatchStyle: {background: 'linear-gradient(135deg, #3B82F6 0%, #1E3A8A 100%)'},
   },
 };
 
 export const UI_THEME_LIST: UiThemeConfig[] = [
-  UI_THEMES.popsy_magenta,
   UI_THEMES.cookie_mint,
-  UI_THEMES.dual_brand,
+  UI_THEMES.popsy_magenta,
   UI_THEMES.crimson_red,
+  UI_THEMES.dual_brand,
   UI_THEMES.classic_amber,
+  UI_THEMES.ocean_slate,
 ];
+
+export const DEFAULT_UI_THEME: UiThemePreset = 'cookie_mint';
 
 export function getUiTheme(preset?: UiThemePreset): UiThemeConfig {
   if (preset && UI_THEMES[preset]) return UI_THEMES[preset];
-  return UI_THEMES.popsy_magenta;
+  return UI_THEMES[DEFAULT_UI_THEME];
+}
+
+/**
+ * Syncs global CSS custom properties so every screen, card, focus ring,
+ * and header accent reflects the user's selected GeoCam color identity.
+ */
+export function applyUiThemeCssVars(preset?: UiThemePreset): void {
+  if (typeof document === 'undefined') return;
+  const theme = getUiTheme(preset);
+  const root = document.documentElement;
+  root.style.setProperty('--gc-primary', theme.primary);
+  root.style.setProperty('--gc-primary-deep', theme.primaryDeep);
+  root.style.setProperty('--gc-secondary', theme.secondary);
+  root.style.setProperty('--gc-glow', theme.glow);
+  root.style.setProperty('--gc-active-bg', theme.activeBg);
+  root.style.setProperty('--gc-soft-bg', theme.softBg);
+  root.style.setProperty('--gc-soft-border', theme.softBorder);
+  root.style.setProperty('--gc-text-on-dark', theme.textOnDark);
+  root.style.setProperty('--gc-text-on-light', theme.textOnLight);
+  root.style.setProperty('--gc-surface-tint', theme.surfaceTint);
 }
 
 /**
@@ -126,7 +172,7 @@ export function pushGeoCamBackGuard(): void {
   }
 }
 
-export type AppIconColor = 'magenta' | 'verde' | 'rojo' | 'dual';
+export type AppIconColor = 'verde' | 'magenta' | 'rojo' | 'dual';
 
 export interface AppIconOption {
   id: AppIconColor;
@@ -139,20 +185,20 @@ export interface AppIconOption {
 
 export const APP_ICON_OPTIONS: AppIconOption[] = [
   {
-    id: 'magenta',
-    label: 'Magenta',
-    bgHex: '#B51657',
-    src192: '/icons/geocam-magenta-192.png',
-    src512: '/icons/geocam-magenta-512.png',
-    srcMaskable: '/icons/geocam-magenta-maskable.png',
-  },
-  {
     id: 'verde',
     label: 'Verde',
     bgHex: '#00796B',
     src192: '/icons/geocam-verde-192.png',
     src512: '/icons/geocam-verde-512.png',
     srcMaskable: '/icons/geocam-verde-maskable.png',
+  },
+  {
+    id: 'magenta',
+    label: 'Magenta',
+    bgHex: '#B51657',
+    src192: '/icons/geocam-magenta-192.png',
+    src512: '/icons/geocam-magenta-512.png',
+    srcMaskable: '/icons/geocam-magenta-maskable.png',
   },
   {
     id: 'rojo',
@@ -164,8 +210,8 @@ export const APP_ICON_OPTIONS: AppIconOption[] = [
   },
   {
     id: 'dual',
-    label: 'Magenta + Verde',
-    bgHex: '#7A1B57',
+    label: 'Verde + Magenta',
+    bgHex: '#00695C',
     src192: '/icons/geocam-dual-192.png',
     src512: '/icons/geocam-dual-512.png',
     srcMaskable: '/icons/geocam-dual-maskable.png',

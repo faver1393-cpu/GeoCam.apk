@@ -6,6 +6,16 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --gc-primary: #00897B;
+    --gc-primary-deep: #005B4F;
+    --gc-secondary: #26A69A;
+    --gc-glow: rgba(0, 137, 123, 0.38);
+    --gc-active-bg: linear-gradient(135deg, #10A393 0%, #00695C 100%);
+    --gc-soft-bg: rgba(0, 137, 123, 0.14);
+    --gc-soft-border: rgba(38, 166, 154, 0.42);
+    --gc-text-on-dark: #80CBC4;
+    --gc-text-on-light: #00695C;
+    --gc-surface-tint: #F0F9F7;
   }
 
   html, body, #root {

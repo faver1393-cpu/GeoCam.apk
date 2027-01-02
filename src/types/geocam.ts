@@ -1,9 +1,10 @@
 export type TeamRole = 'owner' | 'admin' | 'supervisor' | 'field_tech';
 
-export type CameraMode = 'reports' | 'video' | 'photo' | 'attendance' | 'checklist';
+export type CameraMode = 'video' | 'photo' | 'scanner' | 'reports' | 'attendance' | 'checklist';
 
 export type AppSection =
   | 'camera'
+  | 'scanner'
   | 'photo_album'
   | 'teamspace'
   | 'attendance'
@@ -171,8 +172,14 @@ export interface CameraSettings {
   language: 'es' | 'en';
   aspectRatio: AspectRatioOption;
   filter: CameraFilterOption;
-  uiTheme?: 'popsy_magenta' | 'cookie_mint' | 'dual_brand' | 'crimson_red' | 'classic_amber';
-  appIconColor?: 'magenta' | 'verde' | 'rojo' | 'dual';
+  uiTheme?:
+    | 'cookie_mint'
+    | 'popsy_magenta'
+    | 'dual_brand'
+    | 'crimson_red'
+    | 'classic_amber'
+    | 'ocean_slate';
+  appIconColor?: 'verde' | 'magenta' | 'rojo' | 'dual';
 }
 
 export interface NearbyPlaceCandidate {
@@ -427,7 +434,8 @@ export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
   language: 'es',
   aspectRatio: '3:4',
   filter: 'none',
-  uiTheme: 'popsy_magenta',
+  uiTheme: 'cookie_mint',
+  appIconColor: 'verde',
 };
 
 const BASE_BUSINESS_CARD: BusinessCardConfig = {

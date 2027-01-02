@@ -892,6 +892,102 @@ Si no puedes identificar el PDV con certeza, devuelve "DESCONOCIDO" en codigo_pd
   }
 });
 
+// 7d. Document Scanner — Gemini Vision OCR Text Extraction (Server-side @google/genai Interactions API)
+const ALLOWED_OCR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+app.post('/api/scanner/ocr', async (req, res) => {
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      ok: false,
+      error: 'El reconocimiento de texto (OCR) requiere GEMINI_API_KEY configurada en Ajustes > Secretos.',
+    });
+    return;
+  }
+
+  const {imageBase64, mimeType} = (req.body || {}) as {
+    imageBase64?: unknown;
+    mimeType?: unknown;
+  };
+
+  if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+    res.status(400).json({ok: false, error: 'Se requiere una imagen válida para extraer texto (OCR).'});
+    return;
+  }
+
+  const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+  if (cleanBase64.length > 16 * 1024 * 1024) {
+    res.status(413).json({ok: false, error: 'La imagen supera el tamaño máximo permitido para OCR.'});
+    return;
+  }
+
+  const safeMime =
+    typeof mimeType === 'string' && ALLOWED_OCR_MIMES.has(mimeType.toLowerCase())
+      ? mimeType.toLowerCase()
+      : 'image/jpeg';
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      generation_config: {thinking_level: 'low'},
+      system_instruction:
+        'Eres un motor OCR profesional de documentos escaneados (facturas, contratos, cédulas, recibos y apuntes). Extrae con máxima fidelidad todo el texto legible respetando saltos de línea, columnas y valores numéricos. No inventes texto que no aparezca en la imagen.',
+      input: [
+        {
+          type: 'image',
+          mime_type: safeMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: 'Extrae todo el texto visible de este documento escaneado y devuelve el resultado en JSON estructurado.',
+        },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            text: {
+              type: 'string',
+              description: 'Texto completo extraído del documento respetando estructura y saltos de línea.',
+            },
+            detectedLanguage: {
+              type: 'string',
+              description: 'Idioma principal detectado (ej. Español, Inglés).',
+            },
+            documentType: {
+              type: 'string',
+              description: 'Tipo probable de documento (ej. Factura, Contrato, Cédula, Apuntes, Recibo, Documento).',
+            },
+          },
+          required: ['text', 'detectedLanguage', 'documentType'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim() || '{}';
+    const parsed = JSON.parse(raw) as {
+      text?: string;
+      detectedLanguage?: string;
+      documentType?: string;
+    };
+
+    res.json({
+      ok: true,
+      text: typeof parsed.text === 'string' ? parsed.text.trim() : '',
+      detectedLanguage: parsed.detectedLanguage || 'Español',
+      documentType: parsed.documentType || 'Documento',
+    });
+  } catch (err: unknown) {
+    console.error('Scanner OCR error:', err);
+    const msg = err instanceof Error ? err.message : 'Error al procesar el OCR con IA.';
+    res.status(502).json({ok: false, error: msg});
+  }
+});
+
 // 8. Owner-Only Internal Android Studio Project ZIP Export (verified via Firebase ID token)
 const EXPORT_OWNER_EMAIL = (process.env.EXPORT_OWNER_EMAIL || 'faver1393@gmail.com').toLowerCase();
 

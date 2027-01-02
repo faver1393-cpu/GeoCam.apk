@@ -302,7 +302,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
           type="button"
           disabled={saving || !imageReady}
           onClick={() => setSavePromptOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg gc-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer shrink-0 shadow-xs"
         >
           <Save className="w-4 h-4" />
           <span>{saving ? 'Guardando...' : 'Guardar'}</span>
@@ -312,7 +312,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
       <div className="flex-1 min-h-0 flex items-center justify-center p-2 sm:p-4 overflow-hidden relative bg-slate-950">
         {!imageReady && !loadError && (
           <div className="flex flex-col items-center gap-2 text-slate-300 text-xs">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+            <Loader2 className="w-6 h-6 animate-spin gc-icon-accent" />
             <span>Cargando fotografía en alta resolución...</span>
           </div>
         )}
@@ -347,7 +347,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
             value={textDraft}
             onChange={(e) => setTextDraft(e.target.value)}
             placeholder="Escribe el texto y toca sobre la imagen..."
-            className="w-full max-w-md mx-auto block rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+            className="w-full max-w-md mx-auto block rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs text-white gc-focus"
           />
         )}
         <div className="max-w-xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
@@ -371,7 +371,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
                   title={t.label}
                   className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg cursor-pointer transition-colors ${
                     tool === t.id
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'gc-btn-primary shadow-xs'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                   }`}
                 >
@@ -432,7 +432,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => executeSave('copy')}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl gc-btn-primary text-xs font-bold disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 <CopyPlus className="w-4 h-4" />
                 <span>Guardar copia y conservar original</span>
@@ -441,7 +441,7 @@ export const AnnotateModal: React.FC<AnnotateModalProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => executeSave('overwrite')}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold disabled:opacity-50 cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl gc-btn-soft text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
                 <Replace className="w-4 h-4" />
                 <span>Modificar foto original</span>

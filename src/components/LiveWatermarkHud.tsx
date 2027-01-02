@@ -262,6 +262,7 @@ interface LiveWatermarkHudProps {
   attendanceBadgeOverride?: string;
   compact?: boolean;
   photoCodePosition?: PhotoCodePositionOption;
+  hidePhotoCode?: boolean;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -290,12 +291,14 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
   attendanceBadgeOverride,
   compact = false,
   photoCodePosition,
+  hidePhotoCode = false,
 }) => {
   if (template.id === 'none') return null;
 
   const effectivePhotoCodePos: PhotoCodePositionOption =
     photoCodePosition || template.photoCodePosition || 'right';
-  const showInlinePhotoCode = template.showPhotoCode && effectivePhotoCodePos === 'bottom';
+  const showInlinePhotoCode =
+    !hidePhotoCode && template.showPhotoCode && effectivePhotoCodePos === 'bottom';
   const {zoneLine, streetLine} = splitStructuredAddress(
     telemetry.address,
     telemetry.city,

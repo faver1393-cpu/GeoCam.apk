@@ -29,6 +29,8 @@ import type {
   TeamMember,
 } from '../types/geocam';
 
+export const SELECTABLE_ALBUM_MARCAS: AlbumMarca[] = ['POPSY', 'JUAN_VALDEZ', 'POPSY_KOKORIKO'];
+
 export const ALBUM_BRAND_META: Record<
   AlbumMarca,
   {label: string; short: string; colorHex: string; softBg: string; textHex: string}
@@ -47,14 +49,25 @@ export const ALBUM_BRAND_META: Record<
     softBg: '#FFEBEE',
     textHex: '#991B1B',
   },
+  POPSY_KOKORIKO: {
+    label: 'Popsy + Kokoriko',
+    short: 'Popsy + Kokoriko',
+    colorHex: '#00897B',
+    softBg: '#E0F2F1',
+    textHex: '#00695C',
+  },
   COOKIE_JAAR: {
-    label: 'Cookie Jaar',
-    short: 'Cookie Jaar',
+    label: 'Popsy + Kokoriko',
+    short: 'Popsy + Kokoriko',
     colorHex: '#00897B',
     softBg: '#E0F2F1',
     textHex: '#00695C',
   },
 };
+
+export function getAlbumBrandMeta(marca?: AlbumMarca) {
+  return (marca && ALBUM_BRAND_META[marca]) || ALBUM_BRAND_META.POPSY;
+}
 
 export const DEFAULT_ALBUM_SLOTS: AlbumSlotDefinition[] = [
   {
@@ -220,24 +233,24 @@ export const COSTA_SUR_STARTER_PDVS: StarterPdvSeed[] = [
     palabrasClaveOcr: 'juan valdez, bocagrande, cartagena',
   },
   {
-    codigoPdv: 'CJ-MON-01',
-    nombrePdv: 'Cookie Jaar Alamedas Montería',
-    marca: 'COOKIE_JAAR',
+    codigoPdv: 'PK-MON-01',
+    nombrePdv: 'Popsy + Kokoriko Alamedas Montería',
+    marca: 'POPSY_KOKORIKO',
     ciudad: 'Montería',
     direccionOficial: 'C.C. Alamedas del Sinú, Montería',
     codigoPostal: '230002',
     tieneParque: false,
-    palabrasClaveOcr: 'cookie jaar, cookie, alamedas, monteria',
+    palabrasClaveOcr: 'popsy, kokoriko, alamedas, monteria',
   },
   {
-    codigoPdv: 'CJ-CTG-01',
-    nombrePdv: 'Cookie Jaar Caribe Plaza',
-    marca: 'COOKIE_JAAR',
+    codigoPdv: 'PK-CTG-01',
+    nombrePdv: 'Popsy + Kokoriko Caribe Plaza',
+    marca: 'POPSY_KOKORIKO',
     ciudad: 'Cartagena',
     direccionOficial: 'C.C. Caribe Plaza, Cartagena',
     codigoPostal: '130001',
     tieneParque: false,
-    palabrasClaveOcr: 'cookie jaar, caribe plaza, cartagena',
+    palabrasClaveOcr: 'popsy, kokoriko, caribe plaza, cartagena',
   },
 ];
 
@@ -297,12 +310,15 @@ export function normalizeAlbumMarca(raw: string): AlbumMarca {
     return 'JUAN_VALDEZ';
   }
   if (
+    clean.includes('KOKORIKO') ||
+    clean.includes('POPSY_KOKORIKO') ||
+    clean === 'PK' ||
     clean.includes('COOKIE') ||
     clean.includes('JAAR') ||
     clean.includes('COQUILLAR') ||
     clean === 'CJ'
   ) {
-    return 'COOKIE_JAAR';
+    return 'POPSY_KOKORIKO';
   }
   return 'POPSY';
 }
@@ -375,9 +391,9 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
           Direccion_Oficial: 'C.C. Buenavista, Montería',
         },
         {
-          Marca: 'COOKIE_JAAR',
-          Codigo_PDV: 'CJ-MON-01',
-          Nombre_PDV: 'Cookie Jaar Alamedas Montería',
+          Marca: 'POPSY_KOKORIKO',
+          Codigo_PDV: 'PK-MON-01',
+          Nombre_PDV: 'Popsy + Kokoriko Alamedas Montería',
           Ciudad: 'Montería',
           Correo_Lider: 'lider3@gmail.com',
           PIN_Opcional: '',
@@ -388,20 +404,20 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
 
   const wsStores = XLSX.utils.json_to_sheet(rows);
   wsStores['!cols'] = [
-    {wch: 15},
+    {wch: 18},
     {wch: 14},
-    {wch: 32},
+    {wch: 36},
     {wch: 16},
     {wch: 28},
     {wch: 14},
     {wch: 14},
-    {wch: 32},
+    {wch: 34},
   ];
   XLSX.utils.book_append_sheet(wb, wsStores, 'Tiendas');
 
   const instructions = [
-    {Columna: 'Marca', Descripcion: 'Escribe POPSY, JUAN_VALDEZ o COOKIE_JAAR.'},
-    {Columna: 'Codigo_PDV', Descripcion: 'Código corto único del punto (ej. PY-01, JV-02).'},
+    {Columna: 'Marca', Descripcion: 'Escribe POPSY, JUAN_VALDEZ o POPSY_KOKORIKO (Popsy + Kokoriko).'},
+    {Columna: 'Codigo_PDV', Descripcion: 'Código corto único del punto (ej. PY-01, JV-02, PK-01).'},
     {Columna: 'Nombre_PDV', Descripcion: 'Nombre completo de la tienda o punto de venta.'},
     {Columna: 'Ciudad', Descripcion: 'Ciudad o municipio del punto.'},
     {
@@ -532,7 +548,12 @@ export async function parsePdvExcelFile(file: File): Promise<ParsedPdvImportRow[
     const marcaRaw = readRowCell(row, ['marca', 'brand', 'empresa']) || nombrePdv;
     const marca = normalizeAlbumMarca(marcaRaw);
     const rawCode = readRowCell(row, ['codigo_pdv', 'codigo', 'code', 'id_pdv']);
-    const prefix = marca === 'JUAN_VALDEZ' ? 'JV' : marca === 'COOKIE_JAAR' ? 'CJ' : 'PY';
+    const prefix =
+      marca === 'JUAN_VALDEZ'
+        ? 'JV'
+        : marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR'
+        ? 'PK'
+        : 'PY';
     let codigoPdv = (rawCode || `${prefix}-${String(out.length + 1).padStart(2, '0')}`)
       .toUpperCase()
       .replace(/[^A-Z0-9_-]/g, '')
@@ -963,15 +984,20 @@ export async function saveTeamAlbumConfig(
 }
 
 function parseAlbumPdvDoc(raw: Record<string, any>): AlbumPdvRecord {
+  const rawMarca = (raw.marca || 'POPSY') as AlbumMarca;
+  const normalizedMarca: AlbumMarca =
+    rawMarca === 'COOKIE_JAAR' ? 'POPSY_KOKORIKO' : rawMarca;
   return {
     id: raw.id,
     teamId: raw.teamId,
     codigoPdv: raw.codigoPdv || '',
     nombrePdv: raw.nombrePdv || '',
-    marca: raw.marca || 'POPSY',
+    marca: normalizedMarca,
     ciudad: raw.ciudad || '',
     direccionOficial: raw.direccionOficial || '',
     codigoPostal: raw.codigoPostal || '',
+    lat: typeof raw.lat === 'number' && Number.isFinite(raw.lat) ? raw.lat : undefined,
+    lng: typeof raw.lng === 'number' && Number.isFinite(raw.lng) ? raw.lng : undefined,
     tieneParque: Boolean(raw.tieneParque),
     palabrasClaveOcr: raw.palabrasClaveOcr || '',
     assignedUserId: raw.assignedUserId || '',
@@ -1079,6 +1105,8 @@ export async function saveAlbumPdvDoc(
     ciudad: string;
     direccionOficial?: string;
     codigoPostal?: string;
+    lat?: number;
+    lng?: number;
     tieneParque: boolean;
     palabrasClaveOcr?: string;
     assignedUserId?: string;
@@ -1095,6 +1123,13 @@ export async function saveAlbumPdvDoc(
   const path = `teams/${teamId}/albumPdvs/${id}`;
   const cleanEmail = (pdv.assignedEmail || '').trim().toLowerCase().slice(0, 200);
   const cleanPinHash = (pdv.pinHash || '').slice(0, 64);
+  const coordsPatch =
+    typeof pdv.lat === 'number' &&
+    typeof pdv.lng === 'number' &&
+    Number.isFinite(pdv.lat) &&
+    Number.isFinite(pdv.lng)
+      ? {lat: pdv.lat, lng: pdv.lng}
+      : {};
 
   try {
     if (isNew) {
@@ -1107,6 +1142,7 @@ export async function saveAlbumPdvDoc(
         ciudad: (pdv.ciudad || '').trim().slice(0, 80),
         direccionOficial: (pdv.direccionOficial || '').trim().slice(0, 240),
         codigoPostal: (pdv.codigoPostal || '').trim().slice(0, 24),
+        ...coordsPatch,
         tieneParque: Boolean(pdv.tieneParque),
         palabrasClaveOcr: (pdv.palabrasClaveOcr || '').trim().slice(0, 300),
         assignedUserId: (pdv.assignedUserId || '').trim().slice(0, 128),
@@ -1127,6 +1163,7 @@ export async function saveAlbumPdvDoc(
         ciudad: (pdv.ciudad || '').trim().slice(0, 80),
         direccionOficial: (pdv.direccionOficial || '').trim().slice(0, 240),
         codigoPostal: (pdv.codigoPostal || '').trim().slice(0, 24),
+        ...coordsPatch,
         tieneParque: Boolean(pdv.tieneParque),
         palabrasClaveOcr: (pdv.palabrasClaveOcr || '').trim().slice(0, 300),
         assignedUserId: (pdv.assignedUserId || '').trim().slice(0, 128),

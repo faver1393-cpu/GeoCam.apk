@@ -121,7 +121,7 @@ function getStatusBadge(status: ChecklistRun['status']) {
   }
   return {
     label: 'En curso',
-    classes: 'bg-blue-50 text-blue-700 border-blue-200',
+    classes: 'gc-surface-soft',
   };
 }
 
@@ -631,7 +631,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
           <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center">
+                <span className="w-6 h-6 rounded-full gc-bg-accent text-white text-xs font-extrabold flex items-center justify-center">
                   1
                 </span>
                 <h2 className="text-sm font-bold text-slate-900">
@@ -641,7 +641,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
               <button
                 type="button"
                 onClick={onRefreshTelemetry}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold gc-text-accent hover:underline cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Actualizar GPS</span>
@@ -649,8 +649,8 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
             </div>
 
             {/* Auto GPS + Postal Code + Plus Code strip */}
-            <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-blue-800 uppercase tracking-wider">
+            <div className="rounded-xl gc-surface-soft px-3.5 py-2.5 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold gc-text-accent uppercase tracking-wider">
                 <Navigation className="w-3.5 h-3.5" />
                 <span>Ubicación GPS automática</span>
               </div>
@@ -658,10 +658,10 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                 {draft.gpsAddress || telemetry.address || 'Obteniendo ubicación exacta por GPS...'}
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[10px] font-mono-tabular font-bold text-amber-900">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono-tabular font-bold text-slate-800">
                   C.P.: {draft.postalCode || telemetry.postalCode || 'Detectando...'}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[10px] font-mono-tabular font-bold text-blue-800">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono-tabular font-bold gc-text-accent">
                   Plus Code: {draft.plusCode || telemetry.plusCode || 'Detectando...'}
                 </span>
               </div>
@@ -680,7 +680,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                     onUpdateDraft((prev) => ({...prev, locationName: e.target.value}))
                   }
                   placeholder="Ej. Juan Valdez Unicentro · Popsy Buenavista"
-                  className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:border-blue-600"
+                  className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium gc-focus"
                 />
                 <VoiceDictationButton
                   onTranscript={(txt) =>
@@ -703,8 +703,8 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                       }
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                         draft.locationName.trim().toLowerCase() === name.toLowerCase()
-                          ? 'bg-blue-700 text-white border-blue-700'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-blue-800'
+                          ? 'gc-btn-primary border-transparent'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
                       {name}
@@ -728,7 +728,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                       onUpdateDraft((prev) => ({...prev, title: e.target.value}))
                     }
                     placeholder="Ej. Recorrido y correcciones PDV"
-                    className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:border-blue-600"
+                    className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium gc-focus"
                   />
                   <VoiceDictationButton
                     onTranscript={(txt) =>
@@ -745,7 +745,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => onUpdateDraft((prev) => ({...prev, title: preset}))}
-                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 text-[10px] font-semibold text-slate-600 hover:text-blue-700 cursor-pointer"
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700 cursor-pointer"
                     >
                       {preset}
                     </button>
@@ -762,7 +762,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                   onChange={(e) =>
                     onUpdateDraft((prev) => ({...prev, assigneeId: e.target.value}))
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium bg-white focus:outline-none focus:border-blue-600"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium bg-white gc-focus"
                 >
                   <option value="">Todo el equipo (cualquier miembro)</option>
                   {members.map((m) => (
@@ -792,7 +792,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                     onUpdateDraft((prev) => ({...prev, description: e.target.value}))
                   }
                   placeholder="Ej. Priorizar limpieza de vitrina y nevera antes de apertura de mañana..."
-                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-blue-600 resize-none"
+                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 gc-focus resize-none"
                 />
                 <VoiceDictationButton
                   compact={false}
@@ -971,7 +971,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                                 handleUpdateDraftItem(item.id, {label: e.target.value})
                               }
                               placeholder={`Describe la tarea #${idx + 1} (ej. Limpiar rejilla, organizar vitrina, cambiar bombillo...)`}
-                              className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-blue-600 resize-none"
+                              className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 gc-focus resize-none"
                             />
                             <VoiceDictationButton
                               compact={false}
@@ -1035,7 +1035,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
               type="button"
               disabled={saving || draft.items.length === 0}
               onClick={handleSendDraftChecklist}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-extrabold disabled:opacity-45 shadow-sm cursor-pointer"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl gc-btn-primary text-xs sm:text-sm font-extrabold disabled:opacity-45 shadow-sm cursor-pointer"
             >
               <Send className="w-4 h-4" />
               <span>
@@ -1122,11 +1122,11 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
           <button
             type="button"
             onClick={handleOpenNewChecklistBuilder}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl gc-btn-primary text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
           >
             {draft.items.length > 0 ? (
               <>
-                <Camera className="w-4 h-4 text-amber-300" />
+                <Camera className="w-4 h-4" />
                 <span>Continuar borrador ({draft.items.length} fotos)</span>
               </>
             ) : (
@@ -1147,7 +1147,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                 id: 'mine',
                 label: `Asignados a mí`,
                 badge: assignedToMeCount,
-                badgeTone: 'bg-blue-600 text-white',
+                badgeTone: 'gc-bg-accent text-white',
               },
               {
                 id: 'review',
@@ -1170,7 +1170,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
               onClick={() => setFilterTab(tab.id)}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 filterTab === tab.id
-                  ? 'bg-slate-900 text-white border-slate-900'
+                  ? 'gc-btn-primary border-transparent shadow-xs'
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -1178,7 +1178,9 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
               {typeof tab.badge === 'number' && tab.badge > 0 && (
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
-                    tab.badgeTone || 'bg-blue-600 text-white'
+                    filterTab === tab.id
+                      ? 'bg-white/25 text-white'
+                      : tab.badgeTone || 'gc-bg-accent text-white'
                   }`}
                 >
                   {tab.badge}
@@ -1205,7 +1207,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
             <button
               type="button"
               onClick={handleOpenNewChecklistBuilder}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl gc-btn-primary text-xs font-bold cursor-pointer shadow-xs"
             >
               <Camera className="w-4 h-4" />
               <span>Crear primer checklist</span>
@@ -1233,14 +1235,14 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                     onClick={() => setSelectedId(run.id)}
                     className={`w-full text-left rounded-2xl border p-3.5 transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-white border-blue-600 ring-2 ring-blue-100 shadow-sm'
+                        ? 'bg-white gc-border-accent shadow-sm'
                         : 'bg-white border-slate-200 hover:border-slate-300'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         {run.locationName && (
-                          <p className="text-[11px] font-bold text-blue-700 truncate flex items-center gap-1">
+                          <p className="text-[11px] font-bold gc-text-accent truncate flex items-center gap-1">
                             <MapPin className="w-3 h-3 shrink-0" />
                             <span className="truncate">{run.locationName}</span>
                           </p>
@@ -1311,7 +1313,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                         {selectedRun.title}
                       </h2>
                       {selectedRun.locationName && (
-                        <p className="text-xs font-bold text-blue-700 inline-flex items-center gap-1">
+                        <p className="text-xs font-bold gc-text-accent inline-flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 shrink-0" />
                           <span>{selectedRun.locationName}</span>
                         </p>
@@ -1327,7 +1329,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                         <select
                           value={selectedRun.assigneeId || ''}
                           onChange={(e) => handleReassignChecklist(selectedRun, e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-600"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 gc-focus"
                         >
                           <option value="">Todo el equipo</option>
                           {members.map((m) => (
@@ -1358,12 +1360,12 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                         )}
                         <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular">
                           {selectedRun.postalCode && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800 font-bold text-[10px]">
                               C.P. {selectedRun.postalCode}
                             </span>
                           )}
                           {selectedRun.plusCode && (
-                            <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded gc-surface-soft font-bold text-[10px]">
                               {selectedRun.plusCode}
                             </span>
                           )}
@@ -1375,7 +1377,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                             href={`https://www.google.com/maps?q=${selectedRun.lat},${selectedRun.lng}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-blue-700 font-bold hover:underline shrink-0"
+                            className="inline-flex items-center gap-1 gc-text-accent font-bold hover:underline shrink-0"
                           >
                             <span>Ver mapa</span>
                             <ExternalLink className="w-3 h-3" />
@@ -1385,8 +1387,8 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                   )}
 
                   {selectedRun.description && (
-                    <p className="text-xs text-slate-700 bg-blue-50/50 border border-blue-100 rounded-xl px-3.5 py-2.5">
-                      <strong className="text-blue-900">Observación general:</strong>{' '}
+                    <p className="text-xs text-slate-700 gc-surface-soft rounded-xl px-3.5 py-2.5">
+                      <strong className="gc-text-accent">Observación general:</strong>{' '}
                       {selectedRun.description}
                     </p>
                   )}
@@ -1408,7 +1410,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                             ? 'bg-emerald-500'
                             : selectedRun.status === 'pending_review'
                             ? 'bg-amber-500'
-                            : 'bg-blue-600'
+                            : 'gc-bg-accent'
                         }`}
                         style={{width: `${progressPct}%`}}
                       />
@@ -1750,7 +1752,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                                 resultNotes: draftNote,
                               })
                             }
-                            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-bold gc-text-accent hover:underline cursor-pointer"
                           >
                             <span>Ver comparativa Antes</span>
                             <ArrowRight className="w-3 h-3" />
@@ -1765,7 +1767,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                               Nota de ejecución (qué se corrigió)
                             </label>
                             {savingStepId === step.id && (
-                              <span className="text-[10px] font-bold text-blue-600">
+                              <span className="text-[10px] font-bold gc-text-accent">
                                 Guardando...
                               </span>
                             )}
@@ -1787,7 +1789,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                                 }
                               }}
                               placeholder="Escribe o dicta cómo quedó resuelta esta tarea..."
-                              className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-600 disabled:bg-slate-50 resize-none"
+                              className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-800 gc-focus disabled:bg-slate-50 resize-none"
                             />
                             {canExecuteSelected && (
                               <VoiceDictationButton

@@ -2174,7 +2174,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
               className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-slate-300 text-left transition-all active:scale-[0.98] cursor-pointer space-y-2"
             >
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-white"
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs"
                 style={{background: uiTheme.activeBg}}
               >
                 <ScanLine className="w-5 h-5" />
@@ -2190,7 +2190,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
               onClick={() => openCameraScanner('batch', false)}
               className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-slate-300 text-left transition-all active:scale-[0.98] cursor-pointer space-y-2"
             >
-              <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl gc-icon-tile flex items-center justify-center">
                 <Layers className="w-5 h-5" />
               </div>
               <div>
@@ -2204,7 +2204,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
               onClick={() => openCameraScanner('id_card', false)}
               className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-slate-300 text-left transition-all active:scale-[0.98] cursor-pointer space-y-2"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#C8105E] text-white flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl gc-icon-tile flex items-center justify-center">
                 <CreditCard className="w-5 h-5" />
               </div>
               <div>
@@ -2218,7 +2218,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-slate-300 text-left transition-all active:scale-[0.98] cursor-pointer space-y-2"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#C8102E] text-white flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl gc-icon-tile flex items-center justify-center">
                 <Upload className="w-5 h-5" />
               </div>
               <div>

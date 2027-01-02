@@ -1,8 +1,10 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
   Camera,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   CloudUpload,
   Crosshair,
@@ -11,14 +13,15 @@ import {
   Focus,
   Grid3X3,
   Image as ImageIcon,
-  Layers,
   Lock,
   MapPin,
   Menu,
   RefreshCw,
   ScanLine,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Store,
   SunMedium,
@@ -31,6 +34,10 @@ import {
   ZapOff,
 } from 'lucide-react';
 import type {
+  AlbumMarca,
+  AlbumPdvRecord,
+  AspectRatioOption,
+  CameraFilterOption,
   CameraMode,
   CameraSettings,
   ChecklistPhotoPhase,
@@ -49,6 +56,7 @@ import {
   getClockDriftSeconds,
   getEstimatedNetworkDate,
   loadStaticMiniMapImage,
+  matchRegisteredPdvsToLocation,
   resolveSmartPdvName,
   splitStructuredAddress,
 } from '../lib/telemetry';
@@ -60,7 +68,6 @@ import {
 } from '../lib/watermarkRenderer';
 import {
   BusinessCardFooterBar,
-  getBrandAccentSpec,
   isCorporateBrandTemplate,
   LiveWatermarkHud,
   resolveBusinessCardLogo,
@@ -120,10 +127,11 @@ interface CameraViewProps {
     pdvId?: string;
     codigoPdv: string;
     nombrePdv: string;
-    marca: 'POPSY' | 'JUAN_VALDEZ' | 'COOKIE_JAAR';
+    marca: AlbumMarca;
     ranura: string;
   } | null;
   onClearAlbumBinding?: () => void;
+  registeredPdvs?: AlbumPdvRecord[];
   attendanceNextLabel?: string;
   onCaptureComplete: (capture: FieldCapture, stampedBlob: Blob) => Promise<void>;
   onOpenDrawer: () => void;
@@ -140,6 +148,23 @@ interface CameraViewProps {
 
 const STANDARD_ZOOM_LEVELS = [4, 2, 1];
 const ULTRAWIDE_ZOOM_LEVELS = [4, 2, 1, 0.5];
+
+const ASPECT_RATIO_CYCLE: AspectRatioOption[] = ['full', '3:4', '9:16', '1:1'];
+
+const CAMERA_FILTER_LAYERS: Array<{
+  id: CameraFilterOption;
+  label: string;
+  swatch: string;
+}> = [
+  {id: 'none', label: 'Normal', swatch: 'linear-gradient(135deg, #CBD5E1 0%, #64748B 100%)'},
+  {id: 'vivid', label: 'Vívido', swatch: 'linear-gradient(135deg, #F59E0B 0%, #EC4899 55%, #10B981 100%)'},
+  {id: 'warm', label: 'Cálido', swatch: 'linear-gradient(135deg, #FDBA74 0%, #EA580C 100%)'},
+  {id: 'cool', label: 'Frío', swatch: 'linear-gradient(135deg, #7DD3FC 0%, #3B82F6 100%)'},
+  {id: 'sepia', label: 'Sepia', swatch: 'linear-gradient(135deg, #D97706 0%, #78350F 100%)'},
+  {id: 'bw', label: 'B&N', swatch: 'linear-gradient(135deg, #F8FAFC 0%, #0F172A 100%)'},
+  {id: 'contrast', label: 'Contraste', swatch: 'linear-gradient(135deg, #10B981 0%, #0F172A 100%)'},
+  {id: 'document', label: 'Nítido', swatch: 'linear-gradient(135deg, #FFFFFF 0%, #94A3B8 100%)'},
+];
 
 const FOCUS_LABELS: Record<FocusModeOption, string> = {
   continuous: 'AF-C',
@@ -198,10 +223,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
   onClearChecklistBinding,
   albumBinding,
   onClearAlbumBinding,
+  registeredPdvs = [],
   attendanceNextLabel,
   onCaptureComplete,
   onOpenDrawer,
-  onOpenTemplates,
+  onOpenTemplates: _onOpenTemplates,
   onOpenTemplateEditor,
   onOpenVerify,
   onOpenGallery,
@@ -213,6 +239,30 @@ export const CameraView: React.FC<CameraViewProps> = ({
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [dismissedBannerKey, setDismissedBannerKey] = useState('');
+  const [filterBarOpen, setFilterBarOpen] = useState(false);
+  const [nearbyDropdownOpen, setNearbyDropdownOpen] = useState(false);
+  const [nearbySearchQuery, setNearbySearchQuery] = useState('');
+  const [showGpsTechDetails, setShowGpsTechDetails] = useState(false);
+
+  const registeredMatches = useMemo(
+    () =>
+      matchRegisteredPdvsToLocation(
+        registeredPdvs,
+        telemetry.lat,
+        telemetry.lng,
+        telemetry.city,
+        telemetry.address,
+      ),
+    [registeredPdvs, telemetry.lat, telemetry.lng, telemetry.city, telemetry.address],
+  );
+  const closestRegisteredPdv = registeredMatches[0] || null;
+  const activeFilterMeta =
+    CAMERA_FILTER_LAYERS.find((f) => f.id === settings.filter) || CAMERA_FILTER_LAYERS[0];
+  const handleCycleAspectRatio = () => {
+    const idx = ASPECT_RATIO_CYCLE.indexOf(settings.aspectRatio);
+    const next = ASPECT_RATIO_CYCLE[(idx + 1) % ASPECT_RATIO_CYCLE.length];
+    onUpdateSettings({aspectRatio: next});
+  };
   const viewfinderRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1534,7 +1584,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                         ? 'bg-emerald-950/60 border-emerald-500/40 hover:bg-emerald-950/85'
                         : n.kind === 'returned'
                         ? 'bg-orange-950/60 border-orange-500/40 hover:bg-orange-950/85'
-                        : 'bg-blue-950/60 border-blue-500/40 hover:bg-blue-950/85'
+                        : 'bg-white/10 border-white/20 hover:bg-white/15'
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -1585,7 +1635,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? 'bg-emerald-600 text-white'
                 : notifications[0].kind === 'returned'
                 ? 'bg-orange-600 text-white'
-                : 'bg-blue-700 text-white'
+                : 'gc-bg-accent text-white'
             }`}
           >
             <button
@@ -1746,7 +1796,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               ? 'bg-amber-500 text-slate-950'
               : checklistBinding.phase === 'after'
               ? 'bg-emerald-600 text-white'
-              : 'bg-blue-700 text-white'
+              : 'gc-bg-accent text-white'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -1861,7 +1911,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               className="absolute inset-0 z-30 bg-gradient-to-br from-slate-900/95 via-[#0F172A]/95 to-slate-800/95 flex flex-col items-center justify-start pt-16 sm:justify-center sm:pt-6 p-6 text-center cursor-default"
             >
               <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mb-3.5 shadow-lg">
-                <Camera className="w-8 h-8 text-blue-400" />
+                <Camera className="w-8 h-8" style={{color: uiTheme.textOnDark}} />
               </div>
               <p className="text-sm font-bold text-white max-w-xs">Cámara en pausa</p>
               <p className="text-xs text-slate-300 mt-1 max-w-sm leading-relaxed">{cameraErrorMsg}</p>
@@ -1946,7 +1996,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center text-[10px] text-slate-300">
-                    <MapPin className="w-4 h-4 text-blue-400 mb-1" />
+                    <MapPin className="w-4 h-4 mb-1" style={{color: uiTheme.textOnDark}} />
                     <span>GPS...</span>
                   </div>
                 )}
@@ -1962,13 +2012,28 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 const pdvField = (template.customFields || []).find((f) =>
                   /pdv|tienda|helader|punto de venta|local|sede/i.test(f.label),
                 );
+                const val = pdvField?.value?.trim() || '';
+                const isPlaceholder =
+                  !val ||
+                  val === 'Tienda / PDV Principal' ||
+                  val === 'Heladería Principal' ||
+                  val === 'PDV Popsy + Cookie Jaar';
                 const smartAuto = resolveSmartPdvName(
                   template.id,
                   telemetry.detectedPlaceName,
                   telemetry.detectedMallName,
                 );
-                setPdvDraft(pdvField?.value?.trim() || smartAuto || telemetry.detectedPlaceName || '');
+                setPdvDraft(
+                  (!isPlaceholder ? val : '') ||
+                    closestRegisteredPdv?.name ||
+                    smartAuto ||
+                    telemetry.detectedPlaceName ||
+                    '',
+                );
                 setAddressDraft(telemetry.address);
+                setNearbyDropdownOpen(false);
+                setNearbySearchQuery('');
+                setShowGpsTechDetails(false);
                 setLocationModalOpen(true);
               }}
               className={`absolute ${
@@ -1983,7 +2048,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               } z-20 max-w-[235px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/60 hover:bg-slate-950/80 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white shadow-lg cursor-pointer transition-colors`}
               title="Confirmar o cambiar el punto de venta (PDV) actual"
             >
-              <Store className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <Store className="w-3.5 h-3.5 shrink-0" style={{color: uiTheme.secondary}} />
               <span className="truncate">
                 {(() => {
                   const pdvField = (template.customFields || []).find((f) =>
@@ -1996,6 +2061,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     val === 'Heladería Principal' ||
                     val === 'PDV Popsy + Cookie Jaar';
                   if (!isPlaceholder) return val;
+                  if (closestRegisteredPdv?.name) return closestRegisteredPdv.name;
                   const smart = resolveSmartPdvName(
                     template.id,
                     telemetry.detectedPlaceName,
@@ -2007,11 +2073,33 @@ export const CameraView: React.FC<CameraViewProps> = ({
             </button>
           )}
 
-          {/* Right-Side Modern Frosted Optical Rail (Zoom, Quick Note, GPS Pin) */}
+          {/* Right-Side Modern Frosted Optical Rail (Aspect Ratio, Zoom, Quick Note, GPS Pin) */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2.5"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2"
           >
+            <button
+              type="button"
+              onClick={handleCycleAspectRatio}
+              aria-label="Cambiar proporción de captura"
+              title="Cambiar proporción (Full, 3:4, 9:16, 1:1)"
+              style={
+                settings.aspectRatio !== 'full'
+                  ? {
+                      background: uiTheme.activeBg,
+                      boxShadow: `0 4px 12px ${uiTheme.glow}`,
+                    }
+                  : undefined
+              }
+              className={`w-10 h-10 rounded-2xl border flex items-center justify-center text-[10px] font-mono-tabular font-extrabold active:scale-90 transition-all shadow-lg cursor-pointer ${
+                settings.aspectRatio !== 'full'
+                  ? 'border-transparent text-white'
+                  : 'bg-slate-950/60 backdrop-blur-xl border-white/15 text-white hover:bg-slate-900/80'
+              }`}
+            >
+              {settings.aspectRatio === 'full' ? 'FULL' : settings.aspectRatio}
+            </button>
+
             <div className="bg-slate-950/60 backdrop-blur-xl rounded-2xl p-1 flex flex-col gap-1 border border-white/15 shadow-2xl">
               {zoomButtons.map((z) => {
                 const active = zoom === z;
@@ -2053,13 +2141,28 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 const pdvField = (template.customFields || []).find((f) =>
                   /pdv|tienda|helader|punto de venta|local|sede/i.test(f.label),
                 );
+                const val = pdvField?.value?.trim() || '';
+                const isPlaceholder =
+                  !val ||
+                  val === 'Tienda / PDV Principal' ||
+                  val === 'Heladería Principal' ||
+                  val === 'PDV Popsy + Cookie Jaar';
                 const smartAuto = resolveSmartPdvName(
                   template.id,
                   telemetry.detectedPlaceName,
                   telemetry.detectedMallName,
                 );
-                setPdvDraft(pdvField?.value?.trim() || smartAuto || telemetry.detectedPlaceName || '');
+                setPdvDraft(
+                  (!isPlaceholder ? val : '') ||
+                    closestRegisteredPdv?.name ||
+                    smartAuto ||
+                    telemetry.detectedPlaceName ||
+                    '',
+                );
                 setAddressDraft(telemetry.address);
+                setNearbyDropdownOpen(false);
+                setNearbySearchQuery('');
+                setShowGpsTechDetails(false);
                 setLocationModalOpen(true);
               }}
               aria-label="¿Dónde estoy? Ajustar PDV y ubicación GPS"
@@ -2074,102 +2177,70 @@ export const CameraView: React.FC<CameraViewProps> = ({
             </button>
           </div>
 
-          {/* Live Watermark HUD Preview (all presets + 4-corner positioning, tap to edit) */}
+          {/* Live Watermark HUD Preview (clean viewfinder: photo code is burned on capture, hidden on live preview) */}
           {template.id !== 'none' &&
             (() => {
               const effectivePhotoCodePos =
                 template.photoCodePosition || (settings.photoCodeLateral === false ? 'bottom' : 'right');
-              const isLateralCode = template.showPhotoCode && effectivePhotoCodePos !== 'bottom';
-              const brandAccent = getBrandAccentSpec(template).primary;
 
               return (
-                <>
-                  {/* Vertical Lateral Photo Verification Code (Left or Right edge) */}
-                  {isLateralCode && (
-                    <div
-                      onClick={(e) => {
-                        if (cameraState === 'fallback') return;
-                        e.stopPropagation();
-                        onOpenTemplateEditor();
-                      }}
-                      className={`absolute bottom-2.5 z-20 flex items-center gap-1 text-[10px] font-mono-tabular font-semibold text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] select-none ${
-                        cameraState === 'fallback'
-                          ? 'pointer-events-none opacity-20'
-                          : 'cursor-pointer opacity-100'
-                      } ${effectivePhotoCodePos === 'left' ? 'left-1.5' : 'right-1.5'}`}
-                      style={{
-                        writingMode: 'vertical-rl',
-                        transform: 'rotate(180deg)',
-                      }}
-                    >
-                      <ShieldCheck className="w-3 h-3 shrink-0" style={{color: brandAccent}} />
-                      <span className="tracking-tight">Código de Foto: {previewCode}</span>
-                    </div>
-                  )}
-
-                  <div
-                    onClick={(e) => {
-                      if (cameraState === 'fallback') return;
-                      e.stopPropagation();
-                      onOpenTemplateEditor();
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) =>
-                      e.key === 'Enter' && cameraState !== 'fallback' && onOpenTemplateEditor()
-                    }
-                    className={`absolute left-0 right-0 z-10 flex transition-opacity ${
-                      cameraState === 'fallback'
-                        ? 'pointer-events-none opacity-20'
-                        : 'cursor-pointer opacity-100'
-                    } ${
-                      effectivePhotoCodePos === 'left' && isLateralCode
-                        ? 'pl-7 pr-3.5'
-                        : effectivePhotoCodePos === 'right' && isLateralCode
-                        ? 'pl-3.5 pr-7'
-                        : 'px-3.5'
-                    } ${
-                      template.position === 'top_left' || template.position === 'top_right'
-                        ? template.bgStyle === 'transparent'
-                          ? 'top-0 pt-2 pb-4'
-                          : template.bgStyle === 'translucent'
-                          ? 'top-0 pt-2 pb-6 bg-gradient-to-b from-black/35 via-black/10 to-transparent'
-                          : 'top-0 pt-2.5 pb-10 bg-gradient-to-b from-black/65 via-black/30 to-transparent'
-                        : template.bgStyle === 'transparent'
-                        ? 'bottom-0 pt-3 pb-1.5'
+                <div
+                  onClick={(e) => {
+                    if (cameraState === 'fallback') return;
+                    e.stopPropagation();
+                    onOpenTemplateEditor();
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) =>
+                    e.key === 'Enter' && cameraState !== 'fallback' && onOpenTemplateEditor()
+                  }
+                  className={`absolute left-0 right-0 z-10 flex transition-opacity px-3.5 ${
+                    cameraState === 'fallback'
+                      ? 'pointer-events-none opacity-20'
+                      : 'cursor-pointer opacity-100'
+                  } ${
+                    template.position === 'top_left' || template.position === 'top_right'
+                      ? template.bgStyle === 'transparent'
+                        ? 'top-0 pt-2 pb-4'
                         : template.bgStyle === 'translucent'
-                        ? 'bottom-0 pt-5 pb-1.5 bg-gradient-to-t from-black/40 via-black/12 to-transparent'
-                        : 'bottom-0 pt-10 pb-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent'
-                    } ${
-                      isCorporateBrandTemplate(template.id)
-                        ? 'justify-start'
-                        : template.position === 'bottom_right' || template.position === 'top_right'
-                        ? 'justify-end'
-                        : 'justify-start'
-                    }`}
+                        ? 'top-0 pt-2 pb-6 bg-gradient-to-b from-black/35 via-black/10 to-transparent'
+                        : 'top-0 pt-2.5 pb-10 bg-gradient-to-b from-black/65 via-black/30 to-transparent'
+                      : template.bgStyle === 'transparent'
+                      ? 'bottom-0 pt-3 pb-1.5'
+                      : template.bgStyle === 'translucent'
+                      ? 'bottom-0 pt-5 pb-1.5 bg-gradient-to-t from-black/40 via-black/12 to-transparent'
+                      : 'bottom-0 pt-10 pb-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent'
+                  } ${
+                    isCorporateBrandTemplate(template.id)
+                      ? 'justify-start'
+                      : template.position === 'bottom_right' || template.position === 'top_right'
+                      ? 'justify-end'
+                      : 'justify-start'
+                  }`}
+                >
+                  <div
+                    className={`${
+                      isCorporateBrandTemplate(template.id) ? 'w-full' : 'max-w-md w-full'
+                    } flex`}
                   >
-                    <div
-                      className={`${
-                        isCorporateBrandTemplate(template.id) ? 'w-full' : 'max-w-md w-full'
-                      } flex`}
-                    >
-                      <LiveWatermarkHud
-                        template={mode === 'attendance' ? {...template, id: 'clock_in'} : template}
-                        telemetry={{
-                          ...telemetry,
-                          networkTimeIso: liveClockNow.toISOString(),
-                        }}
-                        authorName={authorName}
-                        projectName={activeProject?.name || 'Proyecto General'}
-                        previewCode={previewCode}
-                        photoCodePosition={effectivePhotoCodePos}
-                        attendanceBadgeOverride={
-                          mode === 'attendance' ? attendanceNextLabel : undefined
-                        }
-                      />
-                    </div>
+                    <LiveWatermarkHud
+                      template={mode === 'attendance' ? {...template, id: 'clock_in'} : template}
+                      telemetry={{
+                        ...telemetry,
+                        networkTimeIso: liveClockNow.toISOString(),
+                      }}
+                      authorName={authorName}
+                      projectName={activeProject?.name || 'Proyecto General'}
+                      previewCode={previewCode}
+                      photoCodePosition={effectivePhotoCodePos}
+                      hidePhotoCode={true}
+                      attendanceBadgeOverride={
+                        mode === 'attendance' ? attendanceNextLabel : undefined
+                      }
+                    />
                   </div>
-                </>
+                </div>
               );
             })()}
         </div>
@@ -2186,8 +2257,44 @@ export const CameraView: React.FC<CameraViewProps> = ({
         )}
       </div>
 
-      {/* Bottom Thumb Zone: Modern Android Camera Dock (Imágenes | Shutter | Plantillas) */}
+      {/* Bottom Thumb Zone: Live Photographic Filter Strip + Modern Camera Dock (Imágenes | Shutter | Estilos) */}
       <div className="bg-gradient-to-t from-[#060910] via-[#0B101D] to-[#0D1322] border-t border-white/[0.08] shrink-0">
+        {filterBarOpen && (
+          <div className="px-3 pt-2.5 pb-1.5 border-b border-white/[0.08] bg-slate-950/60 backdrop-blur-md">
+            <div className="max-w-md mx-auto flex items-center gap-2 overflow-x-auto pb-1">
+              {CAMERA_FILTER_LAYERS.map((layer) => {
+                const active = settings.filter === layer.id;
+                return (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({filter: layer.id})}
+                    style={
+                      active
+                        ? {
+                            background: uiTheme.activeBg,
+                            boxShadow: `0 4px 12px ${uiTheme.glow}`,
+                          }
+                        : undefined
+                    }
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                      active
+                        ? 'border-transparent text-white'
+                        : 'bg-white/[0.06] border-white/[0.1] text-slate-200 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                      style={{background: layer.swatch}}
+                    />
+                    <span>{layer.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="px-6 pt-3 pb-2 flex items-center justify-between max-w-md w-full mx-auto">
           <button
             type="button"
@@ -2246,19 +2353,36 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
           <button
             type="button"
-            onClick={onOpenTemplates}
+            onClick={() => setFilterBarOpen((v) => !v)}
             className="flex flex-col items-center gap-1.5 min-w-[64px] active:scale-95 transition-transform cursor-pointer"
+            title="Capas de filtro fotográfico (Vívido, Cálido, Frío, Sepia, B&N)"
           >
             <div
-              className="w-12 h-12 rounded-2xl border flex items-center justify-center shadow-md"
-              style={{
-                backgroundColor: uiTheme.softBg,
-                borderColor: uiTheme.softBorder,
-              }}
+              className="w-12 h-12 rounded-2xl border flex items-center justify-center shadow-md transition-all"
+              style={
+                filterBarOpen || settings.filter !== 'none'
+                  ? {
+                      background: uiTheme.activeBg,
+                      borderColor: 'transparent',
+                      boxShadow: `0 4px 14px ${uiTheme.glow}`,
+                    }
+                  : {
+                      backgroundColor: uiTheme.softBg,
+                      borderColor: uiTheme.softBorder,
+                    }
+              }
             >
-              <Layers className="w-5 h-5" style={{color: uiTheme.textOnDark}} />
+              <Sparkles
+                className="w-5 h-5"
+                style={{
+                  color:
+                    filterBarOpen || settings.filter !== 'none' ? '#FFFFFF' : uiTheme.textOnDark,
+                }}
+              />
             </div>
-            <span className="text-[11px] text-slate-300 font-semibold tracking-tight">Plantillas</span>
+            <span className="text-[11px] text-slate-300 font-semibold tracking-tight">
+              {settings.filter === 'none' ? 'Estilos' : activeFilterMeta.label}
+            </span>
           </button>
         </div>
 
@@ -2309,7 +2433,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 onUpdateTemplate({...template, noteText: val, showNote: true})
               }
               placeholder="Ej. Entrega de transformador sector norte sin novedad..."
-              className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:outline-none focus:border-blue-600"
+              className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:outline-none gc-focus"
             />
             <div className="mt-4 flex items-center justify-between gap-2">
               <VoiceDictationButton
@@ -2325,7 +2449,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickNoteOpen(false)}
-                className="px-4 py-2 rounded-xl bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-xl gc-btn-primary text-sm font-semibold cursor-pointer"
               >
                 Listo
               </button>
@@ -2334,39 +2458,35 @@ export const CameraView: React.FC<CameraViewProps> = ({
         </div>
       )}
 
-      {/* "¿Dónde estoy?" — Auto-Detected PDV / Mall & GPS Location Modal */}
+      {/* "¿Dónde estoy?" — Modern Nearby PDV Picker (Prioritizing Registered Leader Stores & Clean UI) */}
       {locationModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 safe-area-shell flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white text-slate-900 p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-blue-700" />
-                <h3 className="text-base font-bold">¿Dónde estoy? · Punto de Venta</h3>
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs safe-area-shell flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto border border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-slate-900 leading-tight truncate">
+                    ¿Dónde estoy?
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Punto de venta destacado en la foto
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={handleManualNearbyRefresh}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl gc-surface-soft text-xs font-bold gc-text-accent cursor-pointer shrink-0 active:scale-95 transition-transform"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshingNearby ? 'animate-spin' : ''}`} />
-                <span>{refreshingNearby ? 'Buscando...' : 'Detectar GPS'}</span>
+                <span>{refreshingNearby ? 'Buscando...' : 'Actualizar'}</span>
               </button>
             </div>
 
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs font-mono-tabular text-slate-700 space-y-1">
-              <div>Coords: {formatCoordinates(telemetry.lat, telemetry.lng, 'decimal')}</div>
-              <div>
-                Precisión: {telemetry.accuracyM !== null ? `±${Math.round(telemetry.accuracyM)} m` : '--'} · Alt:{' '}
-                {telemetry.altitudeM !== null ? `${Math.round(telemetry.altitudeM)} m` : '--'}
-              </div>
-              <div className="flex flex-wrap gap-x-3">
-                <span>CP: {telemetry.postalCode || '--'}</span>
-                {telemetry.plusCode && <span>Plus: {telemetry.plusCode}</span>}
-              </div>
-              {telemetry.weather && <div>Clima: {telemetry.weather}</div>}
-            </div>
-
-            {/* Compact Nearby Places Dropdown (prioritizing Popsy, Juan Valdez, Cookie Jaar, Kokoriko & nearest meters) */}
+            {/* Modern Custom Animated Dropdown Combobox for Nearby Places & Registered Leader PDVs */}
             {(() => {
               const smartSuggestion = resolveSmartPdvName(
                 template.id,
@@ -2376,144 +2496,244 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
               interface DropdownPlaceOption {
                 value: string;
-                label: string;
-                isRecommended?: boolean;
+                subtitle: string;
+                distanceText?: string;
+                isRegistered?: boolean;
+                isBrand?: boolean;
+                isMall?: boolean;
+                brandLabel?: string;
               }
 
               const options: DropdownPlaceOption[] = [];
               const seen = new Set<string>();
-              const pushOption = (value: string, label: string, isRecommended = false) => {
-                const key = value.trim().toLowerCase();
+              const pushOption = (opt: DropdownPlaceOption) => {
+                const key = opt.value.trim().toLowerCase();
                 if (!key || seen.has(key)) return;
                 seen.add(key);
-                options.push({value: value.trim(), label, isRecommended});
+                options.push({...opt, value: opt.value.trim()});
               };
 
-              // 1. Closest target brand or smart recommended place first
-              const nearestBrand = (telemetry.nearbyPlaces || []).find((p) => p.isBrand);
-              if (nearestBrand) {
-                const distTxt =
-                  typeof nearestBrand.distanceM === 'number'
-                    ? ` · ~${nearestBrand.distanceM} m`
-                    : '';
-                pushOption(
-                  nearestBrand.name,
-                  `★ ${nearestBrand.name}${distTxt} (Recomendado)`,
-                  true,
-                );
-              }
-              if (smartSuggestion) {
-                pushOption(smartSuggestion, `★ ${smartSuggestion} (Recomendado)`, options.length === 0);
+              const formatDist = (m?: number) => {
+                if (typeof m !== 'number' || !Number.isFinite(m)) return undefined;
+                return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `~${m} m`;
+              };
+
+              // 1. Registered PDVs from Album (ALWAYS prioritized & sorted closest first)
+              for (const reg of registeredMatches) {
+                pushOption({
+                  value: reg.name,
+                  subtitle: reg.subtitle || 'Tienda registrada en tu Álbum',
+                  distanceText: formatDist(reg.distanceM),
+                  isRegistered: true,
+                  isBrand: true,
+                  brandLabel: reg.brandLabel,
+                });
               }
 
-              // 2. Priority brand + mall suggestions (Popsy, Juan Valdez, Popsy + Cookie Jaar, Kokoriko)
+              // 2. Closest live target brand or smart suggestion
+              const nearestBrand = (telemetry.nearbyPlaces || []).find((p) => p.isBrand);
+              if (nearestBrand) {
+                pushOption({
+                  value: nearestBrand.name,
+                  subtitle: nearestBrand.subtitle || 'Local cercano detectado por GPS',
+                  distanceText: formatDist(nearestBrand.distanceM),
+                  isBrand: true,
+                });
+              }
+              if (smartSuggestion) {
+                pushOption({
+                  value: smartSuggestion,
+                  subtitle: 'Sugerencia automática según tu ubicación',
+                  isBrand: true,
+                });
+              }
+
+              // 3. Priority brand + mall suggestions (ONLY Popsy, Juan Valdez, Popsy + Kokoriko)
               if (telemetry.detectedMallName) {
                 const cleanMall = telemetry.detectedMallName
                   .replace(/^(centro comercial|c\.?c\.?|mall|plaza comercial)\s+/i, '')
                   .trim();
                 if (cleanMall) {
-                  for (const prefix of ['Popsy', 'Juan Valdez', 'Popsy + Cookie Jaar', 'Kokoriko']) {
-                    const combo = `${prefix} ${cleanMall}`;
-                    pushOption(combo, `${combo} (Sede en ${cleanMall})`);
+                  for (const prefix of ['Popsy', 'Juan Valdez', 'Popsy + Kokoriko']) {
+                    pushOption({
+                      value: `${prefix} ${cleanMall}`,
+                      subtitle: `Sede en ${cleanMall}`,
+                      isBrand: true,
+                    });
                   }
                 }
               }
 
-              // 3. Remaining nearby places sorted by brand priority + distance (meters)
+              // 4. Remaining nearby GPS places sorted by proximity
               for (const place of telemetry.nearbyPlaces || []) {
                 if (!place.name) continue;
-                const distTxt =
-                  typeof place.distanceM === 'number' ? ` · ~${place.distanceM} m` : '';
-                const tag = place.isBrand ? '★ ' : place.isMall ? 'C.C. · ' : '';
-                pushOption(place.name, `${tag}${place.name}${distTxt}`);
+                pushOption({
+                  value: place.name,
+                  subtitle: place.subtitle || (place.isMall ? 'Centro Comercial' : 'Cerca de ti'),
+                  distanceText: formatDist(place.distanceM),
+                  isBrand: place.isBrand,
+                  isMall: place.isMall,
+                });
               }
 
               const recommendedOpt = options[0] || null;
-              const currentMatchesOption = options.some(
+              const q = nearbySearchQuery.trim().toLowerCase();
+              const filteredOptions = q
+                ? options.filter(
+                    (o) =>
+                      o.value.toLowerCase().includes(q) || o.subtitle.toLowerCase().includes(q),
+                  )
+                : options;
+
+              const selectedOption = options.find(
                 (o) => o.value.toLowerCase() === pdvDraft.trim().toLowerCase(),
               );
 
               return (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="geocam-nearby-select"
-                      className="text-[11px] font-bold text-slate-600"
-                    >
-                      Lugares cercanos (Popsy · Juan Valdez · Kokoriko):
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleManualNearbyRefresh}
-                      className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer shrink-0"
-                    >
-                      {refreshingNearby ? 'Buscando...' : 'Actualizar'}
-                    </button>
+                    <span className="text-xs font-bold text-slate-700">
+                      Lugares cercanos y tiendas registradas
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      {options.length} disponibles
+                    </span>
                   </div>
 
                   {options.length > 0 ? (
-                    <>
-                      <select
-                        id="geocam-nearby-select"
-                        value={
-                          currentMatchesOption
-                            ? options.find(
-                                (o) => o.value.toLowerCase() === pdvDraft.trim().toLowerCase(),
-                              )?.value || ''
-                            : ''
-                        }
-                        onChange={(e) => {
-                          if (e.target.value) setPdvDraft(e.target.value);
-                        }}
-                        className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 cursor-pointer"
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setNearbyDropdownOpen((open) => !open)}
+                        className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/90 hover:bg-slate-100/80 px-3.5 py-3 text-left transition-colors cursor-pointer"
                       >
-                        <option value="">
-                          — Seleccionar lugar cercano ({options.length} detectados) —
-                        </option>
-                        {options.slice(0, 18).map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span className="w-8 h-8 rounded-xl gc-surface-soft flex items-center justify-center shrink-0">
+                            <MapPin className="w-4 h-4 gc-icon-accent" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-extrabold text-slate-900 truncate">
+                              {selectedOption?.value ||
+                                recommendedOpt?.value ||
+                                'Seleccionar punto de venta'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {selectedOption?.subtitle ||
+                                recommendedOpt?.subtitle ||
+                                'Toca para ver la lista desplegable'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(selectedOption?.distanceText || recommendedOpt?.distanceText) && (
+                            <span className="text-[10px] font-mono-tabular font-bold gc-surface-soft gc-text-accent px-2 py-0.5 rounded-lg">
+                              {selectedOption?.distanceText || recommendedOpt?.distanceText}
+                            </span>
+                          )}
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                              nearbyDropdownOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
 
-                      {recommendedOpt && (
-                        <button
-                          type="button"
-                          onClick={() => setPdvDraft(recommendedOpt.value)}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-left text-[11px] text-emerald-900 hover:bg-emerald-100 transition-colors cursor-pointer"
-                        >
-                          <span className="truncate font-semibold">
-                            Más cercano: {recommendedOpt.value}
-                          </span>
-                          <span className="text-[10px] font-bold text-emerald-700 shrink-0">
-                            Usar
-                          </span>
-                        </button>
+                      {nearbyDropdownOpen && (
+                        <div className="mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                          {options.length > 5 && (
+                            <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="text"
+                                  value={nearbySearchQuery}
+                                  onChange={(e) => setNearbySearchQuery(e.target.value)}
+                                  placeholder="Filtrar tienda o lugar cercano..."
+                                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none gc-focus"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                            {filteredOptions.length === 0 ? (
+                              <p className="px-3.5 py-4 text-xs text-slate-500 text-center">
+                                No hay coincidencias con "{nearbySearchQuery}".
+                              </p>
+                            ) : (
+                              filteredOptions.slice(0, 20).map((opt, idx) => {
+                                const isSelected =
+                                  opt.value.toLowerCase() === pdvDraft.trim().toLowerCase();
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => {
+                                      setPdvDraft(opt.value);
+                                      setNearbyDropdownOpen(false);
+                                    }}
+                                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'gc-surface-soft'
+                                        : 'hover:bg-slate-50 bg-white'
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-xs font-bold text-slate-900 truncate">
+                                          {opt.value}
+                                        </span>
+                                        {idx === 0 && !q && (
+                                          <span className="text-[9.5px] font-extrabold gc-bg-accent text-white px-1.5 py-0.5 rounded-md shrink-0">
+                                            Más cercano
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                        {opt.isRegistered ? 'Mi PDV · ' : ''}
+                                        {opt.subtitle}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {opt.distanceText && (
+                                        <span className="text-[10.5px] font-mono-tabular font-semibold text-slate-500">
+                                          {opt.distanceText}
+                                        </span>
+                                      )}
+                                      {isSelected && (
+                                        <Check className="w-4 h-4 gc-icon-accent shrink-0" />
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
                       )}
-                    </>
+                    </div>
                   ) : (
-                    <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-500">
                       {refreshingNearby
-                        ? 'Buscando locales Popsy, Juan Valdez, Kokoriko y comercios cercanos...'
-                        : 'Toca Actualizar para listar los locales más cercanos a tu ubicación GPS.'}
-                    </p>
+                        ? 'Buscando tus tiendas registradas y locales Popsy, Juan Valdez y Popsy + Kokoriko cercanos...'
+                        : 'Toca Actualizar para detectar tu tienda más cercana.'}
+                    </div>
                   )}
                 </div>
               );
             })()}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Nombre del Punto de Venta / Tienda (aparece destacado en la foto)
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Nombre del Punto de Venta (aparece destacado en la foto)
               </label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={pdvDraft}
                   onChange={(e) => setPdvDraft(e.target.value)}
-                  placeholder="Ej. Popsy Alamedas · Juan Valdez · Kokoriko"
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
+                  placeholder="Ej. Popsy Alamedas · Juan Valdez · Popsy + Kokoriko"
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:bg-white gc-focus"
                 />
                 <VoiceDictationButton
                   onTranscript={(spoken) =>
@@ -2523,7 +2743,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               </div>
             </div>
 
-            {/* Read-only verified GPS address — strictly non-editable */}
+            {/* Read-only verified full GPS address nomenclature */}
             {(() => {
               const {zoneLine, streetLine} = splitStructuredAddress(
                 telemetry.address || addressDraft,
@@ -2532,33 +2752,65 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 telemetry.streetAddress,
               );
               return (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-semibold text-slate-600">
-                      Ubicación y dirección GPS verificada
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700">
+                      Dirección GPS detectada
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
                       <Lock className="w-2.5 h-2.5" />
-                      No editable
+                      Verificada
                     </span>
                   </div>
-                  <div className="w-full rounded-xl border border-slate-200 bg-slate-100/90 px-3 py-2.5 text-xs text-slate-700 space-y-0.5 select-none">
-                    {zoneLine && (
-                      <p className="font-bold text-slate-900 leading-snug">{zoneLine}</p>
-                    )}
-                    <p className="text-slate-600 leading-snug">
-                      {streetLine || telemetry.address || 'Obteniendo dirección exacta por GPS...'}
+                  <div className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-0.5 select-none">
+                    <p className="font-bold text-slate-900 leading-snug">
+                      {streetLine || telemetry.address || 'Obteniendo nomenclatura exacta...'}
                     </p>
+                    {zoneLine && (
+                      <p className="text-slate-500 leading-snug">{zoneLine}</p>
+                    )}
                   </div>
                 </div>
               );
             })()}
 
-            <div className="flex gap-2 pt-1">
+            {/* Technical GPS coordinates/accuracy collapsed by default to keep modal clean */}
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => setShowGpsTechDetails((v) => !v)}
+                className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-400 hover:text-slate-600 py-1 cursor-pointer"
+              >
+                <span>Detalles técnicos GPS (opcional)</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showGpsTechDetails ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {showGpsTechDetails && (
+                <div className="mt-1.5 rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-[11px] font-mono-tabular text-slate-500 space-y-0.5">
+                  <div>Coords: {formatCoordinates(telemetry.lat, telemetry.lng, 'decimal')}</div>
+                  <div>
+                    Precisión:{' '}
+                    {telemetry.accuracyM !== null ? `±${Math.round(telemetry.accuracyM)} m` : '--'}{' '}
+                    · Alt:{' '}
+                    {telemetry.altitudeM !== null ? `${Math.round(telemetry.altitudeM)} m` : '--'}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3">
+                    <span>CP: {telemetry.postalCode || '--'}</span>
+                    {telemetry.plusCode && <span>Plus: {telemetry.plusCode}</span>}
+                  </div>
+                  {telemetry.weather && <div>Clima: {telemetry.weather}</div>}
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setLocationModalOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2570,7 +2822,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   }
                   setLocationModalOpen(false);
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-bold cursor-pointer"
               >
                 Confirmar lugar
               </button>

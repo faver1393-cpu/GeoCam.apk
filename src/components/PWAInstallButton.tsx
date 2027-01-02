@@ -13,7 +13,7 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
       <button
         type="button"
         onClick={install}
-        className={`inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 text-white font-medium hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        className={`inline-flex items-center justify-center gap-2 rounded-lg gc-btn-primary font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${
           compact ? 'px-3 py-2 text-xs min-h-[40px]' : 'px-4 py-2.5 text-sm min-h-[44px]'
         }`}
       >

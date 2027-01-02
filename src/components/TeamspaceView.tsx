@@ -796,7 +796,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && handleAiSmartSearch()}
                 placeholder="Buscar por código, dirección, nota o pregunta..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-600"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm gc-focus"
               />
             </div>
 
@@ -804,16 +804,16 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
               type="button"
               disabled={aiSearching || !searchQuery.trim()}
               onClick={handleAiSmartSearch}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl gc-btn-primary text-xs font-semibold disabled:opacity-45 cursor-pointer shadow-xs"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span>{aiSearching ? 'Buscando...' : 'Búsqueda IA'}</span>
             </button>
 
             <select
               value={projectFilter}
               onChange={(e) => setProjectFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white gc-focus"
             >
               <option value="all">Todos los proyectos</option>
               {projects.map((p) => (
@@ -826,7 +826,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
             <select
               value={mediaFilter}
               onChange={(e) => setMediaFilter(e.target.value as 'all' | 'photo' | 'video')}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white gc-focus"
             >
               <option value="all">Fotos y videos</option>
               <option value="photo">Solo fotos</option>
@@ -845,9 +845,9 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
         )}
 
         {aiMatchedIds !== null && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-blue-900">
+          <div className="gc-surface-soft rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-900">
             <span>
-              <strong>Búsqueda IA:</strong> {aiReason || `${aiMatchedIds.length} resultados`}
+              <strong className="gc-text-accent">Búsqueda IA:</strong> {aiReason || `${aiMatchedIds.length} resultados`}
             </span>
             <button
               type="button"
@@ -855,7 +855,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 setAiMatchedIds(null);
                 setAiReason('');
               }}
-              className="font-semibold underline cursor-pointer"
+              className="font-semibold underline gc-text-accent cursor-pointer"
             >
               Limpiar
             </button>
@@ -1066,7 +1066,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
           <div className="space-y-3">
             <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-slate-700">
-                <Layers className="w-4 h-4 text-blue-700" />
+                <Layers className="w-4 h-4 gc-icon-accent" />
                 <span className="font-semibold">
                   Superposición de planos KML ({kmlLayers.length})
                 </span>
@@ -1085,7 +1085,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 <button
                   type="button"
                   onClick={() => kmlInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl gc-btn-primary text-xs font-semibold cursor-pointer shadow-xs"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Cargar archivo KML</span>
@@ -1145,7 +1145,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                         position={{lat: cap.lat!, lng: cap.lng!}}
                         onClick={() => setActiveMarker(cap)}
                       >
-                        <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-white shadow-lg bg-blue-700 cursor-pointer">
+                        <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-white shadow-lg gc-bg-accent cursor-pointer">
                           {cap.thumbnailDataUrl ? (
                             <img
                               src={cap.thumbnailDataUrl}
@@ -1205,7 +1205,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                               setInspectedCapture(activeMarker);
                               setActiveMarker(null);
                             }}
-                            className="w-full py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                            className="w-full py-1.5 rounded-lg gc-btn-primary text-xs font-semibold cursor-pointer"
                           >
                             Ver detalle completo
                           </button>
@@ -1239,7 +1239,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     `GeoCam_Hoja_${new Date().toISOString().slice(0, 10)}.xlsx`,
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl gc-btn-primary text-xs font-semibold cursor-pointer shadow-xs"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 <span>Exportar Excel</span>
@@ -1264,7 +1264,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     <tr
                       key={cap.id}
                       onClick={() => setInspectedCapture(cap)}
-                      className="hover:bg-blue-50/40 cursor-pointer"
+                      className="hover:bg-slate-50 cursor-pointer"
                     >
                       <td className="py-2 px-3">
                         {cap.thumbnailDataUrl && (
@@ -1280,7 +1280,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                       <td className="py-2 px-3 font-mono-tabular text-slate-600 whitespace-nowrap">
                         {new Date(cap.networkTimeIso || cap.capturedAtIso).toLocaleString('es-CO')}
                       </td>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold text-blue-700">
+                      <td className="py-2 px-3 font-mono-tabular font-semibold gc-text-accent">
                         {cap.photoCode}
                       </td>
                       <td className="py-2 px-3 font-mono-tabular text-slate-600 whitespace-nowrap">
@@ -1393,19 +1393,16 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Connected Hub Shortcuts (Álbum, Checklists, Mapa) */}
+                  {/* Quick Connected Hub Shortcuts (Álbum, Checklists, Mapa) — Symmetric Tonal Icons */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {onOpenPhotoAlbum && (
                       <button
                         type="button"
                         onClick={() => onOpenPhotoAlbum()}
-                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-colors text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
-                            style={{background: uiTheme.activeBg}}
-                          >
+                          <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
                             <BookOpen className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
@@ -1426,10 +1423,10 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                       <button
                         type="button"
                         onClick={onOpenChecklists}
-                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-colors text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-600 text-white">
+                          <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
                             <ClipboardCheck className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
@@ -1446,10 +1443,10 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setTab('map')}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-colors text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-slate-800 text-white">
+                        <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
                           <MapIcon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
@@ -1956,14 +1953,14 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                           placeholder="Nombre del equipo (ej. Visitas PDV Centro)"
                           value={newTeamName}
                           onChange={(e) => setNewTeamName(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm gc-focus"
                         />
                         <input
                           type="text"
                           placeholder="Empresa (opcional)"
                           value={newTeamCompany}
                           onChange={(e) => setNewTeamCompany(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm gc-focus"
                         />
                       </div>
                       {teamModalError && (
@@ -1994,7 +1991,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                               setTeamModalBusy(false);
                             }
                           }}
-                          className="flex-1 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                          className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
                         >
                           {teamModalBusy ? 'Creando...' : 'Crear'}
                         </button>
@@ -2011,7 +2008,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                         placeholder="Ej. A7K9P2QX"
                         value={joinCodeDraft}
                         onChange={(e) => setJoinCodeDraft(e.target.value.toUpperCase())}
-                        className="mt-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular uppercase tracking-wider focus:outline-none focus:border-blue-600"
+                        className="mt-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular uppercase tracking-wider gc-focus"
                       />
                       {teamModalError && (
                         <p className="mt-2 text-xs text-red-600">{teamModalError}</p>
@@ -2044,7 +2041,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                               setTeamModalBusy(false);
                             }
                           }}
-                          className="flex-1 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                          className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
                         >
                           {teamModalBusy ? 'Buscando...' : 'Unirse'}
                         </button>
@@ -2502,7 +2499,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                   <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] space-y-1.5">
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Código:</span>
-                      <span className="font-mono-tabular font-bold text-blue-700">
+                      <span className="font-mono-tabular font-bold gc-text-accent">
                         {inspectedCapture.photoCode}
                       </span>
                     </div>
@@ -2522,7 +2519,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                       {inspectedCapture.address || 'Sin dirección'}
                     </div>
                     {inspectedCapture.aiSummary && (
-                      <div className="pt-1.5 border-t border-slate-200 text-blue-800">
+                      <div className="pt-1.5 border-t border-slate-200 gc-text-accent">
                         <strong>IA ({inspectedCapture.aiVerdict}):</strong> {inspectedCapture.aiSummary}
                       </div>
                     )}
@@ -2538,7 +2535,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                         value={notesDraft}
                         onChange={(e) => setNotesDraft(e.target.value)}
                         placeholder="Agregar nota..."
-                        className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-blue-600"
+                        className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs gc-focus"
                       />
                       <button
                         type="button"
@@ -2546,7 +2543,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                           await onUpdateCaptureNotes(inspectedCapture.id, notesDraft);
                           setInspectedCapture({...inspectedCapture, notes: notesDraft});
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl gc-btn-primary text-xs font-semibold cursor-pointer"
                       >
                         Guardar
                       </button>
@@ -2599,7 +2596,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 type="checkbox"
                 checked={projStrict}
                 onChange={(e) => setProjStrict(e.target.checked)}
-                className="w-4 h-4 accent-blue-700"
+                className="w-4 h-4 gc-check"
               />
               <span>Restringir solo a capturas directas de cámara en este proyecto</span>
             </label>
@@ -2634,7 +2631,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     setCreatingProj(false);
                   }
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 {creatingProj ? 'Creando...' : 'Crear proyecto'}
               </button>

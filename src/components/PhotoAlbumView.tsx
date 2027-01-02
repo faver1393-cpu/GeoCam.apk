@@ -6,9 +6,12 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudUpload,
   Copy,
   Download,
@@ -17,8 +20,10 @@ import {
   FileSpreadsheet,
   KeyRound,
   Loader2,
+  LocateFixed,
   Lock,
   Mail,
+  MapPin,
   Pencil,
   Plus,
   Presentation,
@@ -44,6 +49,7 @@ import type {
   AlbumPhotoRecord,
   AlbumSlotDefinition,
   AlbumTeamConfig,
+  AppProfileMode,
   FieldCapture,
   TeamMember,
   TeamRole,
@@ -53,7 +59,6 @@ import type {
 import {triggerBrowserDownload} from '../lib/exporters';
 import {getUiTheme, pushGeoCamBackGuard, type UiThemePreset} from '../lib/uiTheme';
 import {
-  ALBUM_BRAND_META,
   batchImportAlbumPdvsToFirestore,
   compressAlbumPhotoForCloud,
   COSTA_SUR_STARTER_PDVS,
@@ -66,6 +71,7 @@ import {
   downloadSimplePdvExcelTemplate,
   formatAlbumPeriodoEs,
   generateNativeAlbumPptx,
+  getAlbumBrandMeta,
   getCurrentAlbumPeriodoYm,
   hashAlbumPin,
   loadLocalNativeAlbumState,
@@ -79,6 +85,7 @@ import {
   saveLocalNativeAlbumState,
   saveTeamAlbumConfig,
   seedCostaSurStarterPdvsToFirestore,
+  SELECTABLE_ALBUM_MARCAS,
   subscribeTeamAlbumPdvs,
   subscribeTeamAlbumPhotos,
   updateAlbumPdvPinDoc,
@@ -107,6 +114,7 @@ export interface PendingAlbumCapture {
 
 interface PhotoAlbumViewProps {
   uiThemePreset?: UiThemePreset;
+  profileMode?: AppProfileMode;
   user: User | null;
   activeTeam: Teamspace | null;
   members: TeamMember[];
@@ -129,7 +137,7 @@ interface PhotoAlbumViewProps {
   onClearInitialPdvId?: () => void;
 }
 
-type AdminTab = 'stores' | 'review' | 'export' | 'slots';
+type AdminTab = 'stores' | 'review' | 'export' | 'templates';
 
 interface ReviewPhotoDraft {
   pdv: AlbumPdvRecord;
@@ -177,6 +185,7 @@ function rememberUnlockedPdvId(pdvId: string): string[] {
 
 export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   uiThemePreset,
+  profileMode = 'manager',
   user,
   activeTeam,
   members,
@@ -198,13 +207,15 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 }) => {
   const uiTheme = getUiTheme(uiThemePreset);
   const isCloudTeam = Boolean(user && activeTeam && activeTeam.id !== 'local_team');
+  const isManagerMode = profileMode !== 'leader';
   const isSupervisorOrAbove =
-    !isCloudTeam ||
-    currentUserRole === 'owner' ||
-    currentUserRole === 'admin' ||
-    currentUserRole === 'supervisor' ||
-    activeTeam?.ownerId === currentUserId ||
-    currentUserEmail.toLowerCase() === 'faver1393@gmail.com';
+    isManagerMode &&
+    (!isCloudTeam ||
+      currentUserRole === 'owner' ||
+      currentUserRole === 'admin' ||
+      currentUserRole === 'supervisor' ||
+      activeTeam?.ownerId === currentUserId ||
+      currentUserEmail.toLowerCase() === 'faver1393@gmail.com');
 
   // Core data state
   const [loading, setLoading] = useState(true);
@@ -222,6 +233,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   const [brandFilter, setBrandFilter] = useState<'ALL' | AlbumMarca>('ALL');
   const [storeSearch, setStoreSearch] = useState('');
   const [reviewStatusFilter, setReviewStatusFilter] = useState<'ALL' | AlbumEstadoFoto>('ALL');
+  const [showTeamPhotoGuide, setShowTeamPhotoGuide] = useState(true);
 
   // Optional PIN lock state
   const [unlockedPdvIds, setUnlockedPdvIds] = useState<string[]>(loadUnlockedPdvIds);
@@ -239,6 +251,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   const [pdvFormName, setPdvFormName] = useState('');
   const [pdvFormCity, setPdvFormCity] = useState('');
   const [pdvFormAddress, setPdvFormAddress] = useState('');
+  const [pdvFormLat, setPdvFormLat] = useState<number | undefined>(undefined);
+  const [pdvFormLng, setPdvFormLng] = useState<number | undefined>(undefined);
   const [pdvFormParque, setPdvFormParque] = useState(false);
   const [pdvFormEmail, setPdvFormEmail] = useState('');
   const [pdvFormPin, setPdvFormPin] = useState('');
@@ -492,27 +506,38 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     [pdvs, selectedPdvId],
   );
 
+  const matchesBrandFilter = useCallback(
+    (marca: AlbumMarca) => {
+      if (brandFilter === 'ALL') return true;
+      if (brandFilter === 'POPSY_KOKORIKO') {
+        return marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR';
+      }
+      return marca === brandFilter;
+    },
+    [brandFilter],
+  );
+
   const filteredPdvs = useMemo(() => {
     return pdvs.filter((p) => {
-      if (brandFilter !== 'ALL' && p.marca !== brandFilter) return false;
+      if (!matchesBrandFilter(p.marca)) return false;
       if (storeSearch.trim()) {
         const q = storeSearch.toLowerCase();
-        const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.assignedEmail || ''} ${
+        const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.direccionOficial || ''} ${p.assignedEmail || ''} ${
           p.assignedName || ''
         }`.toLowerCase();
         return hay.includes(q);
       }
       return true;
     });
-  }, [pdvs, brandFilter, storeSearch]);
+  }, [pdvs, matchesBrandFilter, storeSearch]);
 
   const filteredReviewPhotos = useMemo(() => {
     return photos.filter((p) => {
-      if (brandFilter !== 'ALL' && p.marca !== brandFilter) return false;
+      if (!matchesBrandFilter(p.marca)) return false;
       if (reviewStatusFilter !== 'ALL' && p.estado !== reviewStatusFilter) return false;
       return true;
     });
-  }, [photos, brandFilter, reviewStatusFilter]);
+  }, [photos, matchesBrandFilter, reviewStatusFilter]);
 
   const stats = useMemo(() => {
     const approved = photos.filter((p) => p.estado === 'APROBADA').length;
@@ -534,10 +559,16 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     setPdvFormMarca('POPSY');
     setPdvFormCode('');
     setPdvFormName('');
-    setPdvFormCity('');
-    setPdvFormAddress('');
+    setPdvFormCity(telemetry.city || '');
+    setPdvFormAddress(
+      telemetry.address && !/buscando|obteniendo|permiso|no se pudo/i.test(telemetry.address)
+        ? telemetry.address
+        : '',
+    );
+    setPdvFormLat(typeof telemetry.lat === 'number' ? telemetry.lat : undefined);
+    setPdvFormLng(typeof telemetry.lng === 'number' ? telemetry.lng : undefined);
     setPdvFormParque(false);
-    setPdvFormEmail('');
+    setPdvFormEmail(!isSupervisorOrAbove ? currentUserEmail || '' : '');
     setPdvFormPin('');
     setPdvFormClearPin(false);
     setPdvModalOpen(true);
@@ -545,16 +576,38 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
   const openEditPdvModal = (pdv: AlbumPdvRecord) => {
     setEditingPdv(pdv);
-    setPdvFormMarca(pdv.marca);
+    setPdvFormMarca(pdv.marca === 'COOKIE_JAAR' ? 'POPSY_KOKORIKO' : pdv.marca);
     setPdvFormCode(pdv.codigoPdv);
     setPdvFormName(pdv.nombrePdv);
     setPdvFormCity(pdv.ciudad || '');
     setPdvFormAddress(pdv.direccionOficial || '');
+    setPdvFormLat(pdv.lat);
+    setPdvFormLng(pdv.lng);
     setPdvFormParque(pdv.tieneParque);
     setPdvFormEmail(pdv.assignedEmail || '');
     setPdvFormPin('');
     setPdvFormClearPin(false);
     setPdvModalOpen(true);
+  };
+
+  const handleCaptureCurrentGpsForPdv = () => {
+    if (typeof telemetry.lat !== 'number' || typeof telemetry.lng !== 'number') {
+      onNotify('Aún no hay señal GPS activa. Espera unos segundos e inténtalo de nuevo.');
+      return;
+    }
+    setPdvFormLat(telemetry.lat);
+    setPdvFormLng(telemetry.lng);
+    if (!pdvFormCity.trim() && telemetry.city) {
+      setPdvFormCity(telemetry.city);
+    }
+    if (
+      !pdvFormAddress.trim() &&
+      telemetry.address &&
+      !/buscando|obteniendo|permiso|no se pudo/i.test(telemetry.address)
+    ) {
+      setPdvFormAddress(telemetry.address);
+    }
+    onNotify('Ubicación GPS guardada para este punto de venta.');
   };
 
   const handleSavePdvForm = async () => {
@@ -564,7 +617,11 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     }
     setSavingPdv(true);
     try {
-      const emailLower = pdvFormEmail.trim().toLowerCase();
+      const emailLower = (
+        !isSupervisorOrAbove && currentUserEmail ? currentUserEmail : pdvFormEmail
+      )
+        .trim()
+        .toLowerCase();
       const matchedMember = emailLower
         ? members.find((m) => (m.email || '').toLowerCase() === emailLower)
         : undefined;
@@ -577,11 +634,16 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       }
 
       const prefix =
-        pdvFormMarca === 'JUAN_VALDEZ' ? 'JV' : pdvFormMarca === 'COOKIE_JAAR' ? 'CJ' : 'PY';
+        pdvFormMarca === 'JUAN_VALDEZ'
+          ? 'JV'
+          : pdvFormMarca === 'POPSY_KOKORIKO' || pdvFormMarca === 'COOKIE_JAAR'
+          ? 'PK'
+          : 'PY';
       const code =
         pdvFormCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') ||
         `${prefix}-${String(pdvs.length + 1).padStart(2, '0')}`;
 
+      let createdLocalId: string | null = null;
       if (isCloudTeam && activeTeam) {
         await saveAlbumPdvDoc(
           activeTeam.id,
@@ -592,11 +654,15 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             marca: pdvFormMarca,
             ciudad: pdvFormCity.trim(),
             direccionOficial: pdvFormAddress.trim(),
+            lat: typeof pdvFormLat === 'number' ? pdvFormLat : undefined,
+            lng: typeof pdvFormLng === 'number' ? pdvFormLng : undefined,
             tieneParque: pdvFormParque,
-            assignedUserId: matchedMember?.uid || '',
+            assignedUserId: matchedMember?.uid || (!isSupervisorOrAbove ? currentUserId : ''),
             assignedEmail: emailLower,
             assignedName:
-              matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : ''),
+              matchedMember?.displayName ||
+              (!isSupervisorOrAbove ? currentUserName : '') ||
+              (emailLower ? emailLower.split('@')[0] : ''),
             pinHash,
             hasPin: Boolean(pinHash),
             active: true,
@@ -605,19 +671,24 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           !editingPdv,
         );
       } else {
+        createdLocalId = editingPdv?.id || makeAlbumSafeId('pdv');
         const nextRec: AlbumPdvRecord = {
-          id: editingPdv?.id || makeAlbumSafeId('pdv'),
+          id: createdLocalId,
           teamId: activeTeam?.id || 'local_team',
           codigoPdv: code,
           nombrePdv: pdvFormName.trim(),
           marca: pdvFormMarca,
           ciudad: pdvFormCity.trim(),
           direccionOficial: pdvFormAddress.trim(),
+          lat: typeof pdvFormLat === 'number' ? pdvFormLat : undefined,
+          lng: typeof pdvFormLng === 'number' ? pdvFormLng : undefined,
           tieneParque: pdvFormParque,
-          assignedUserId: matchedMember?.uid || '',
+          assignedUserId: matchedMember?.uid || (!isSupervisorOrAbove ? currentUserId : ''),
           assignedEmail: emailLower,
           assignedName:
-            matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : ''),
+            matchedMember?.displayName ||
+            (!isSupervisorOrAbove ? currentUserName : '') ||
+            (emailLower ? emailLower.split('@')[0] : ''),
           pinHash,
           hasPin: Boolean(pinHash),
           active: true,
@@ -631,7 +702,10 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       }
 
       setPdvModalOpen(false);
-      onNotify(editingPdv ? 'Punto de venta actualizado.' : 'Punto de venta creado.');
+      if (!isSupervisorOrAbove && createdLocalId) {
+        setSelectedPdvId(createdLocalId);
+      }
+      onNotify(editingPdv ? 'Punto de venta actualizado.' : 'Punto de venta registrado.');
     } catch {
       onNotify('No se pudo guardar el punto de venta.');
     } finally {
@@ -776,8 +850,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           const count = await seedCostaSurStarterPdvsToFirestore(activeTeam.id, currentUserId);
           onNotify(
             silentIfDone
-              ? `Tus ${count} tiendas de Costa Sur (Popsy, Juan Valdez y Cookie Jaar) se cargaron automáticamente.`
-              : `Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Cookie Jaar).`,
+              ? `Tus ${count} tiendas de Costa Sur (Popsy, Juan Valdez y Popsy + Kokoriko) se cargaron automáticamente.`
+              : `Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Popsy + Kokoriko).`,
           );
         } else {
           const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
@@ -815,7 +889,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
   // Auto-load all 12 Costa Sur stores immediately for the main administrator (faver1393@gmail.com)
   useEffect(() => {
-    const isMainAdmin = currentUserEmail.trim().toLowerCase() === 'faver1393@gmail.com';
+    const isMainAdmin =
+      isSupervisorOrAbove && currentUserEmail.trim().toLowerCase() === 'faver1393@gmail.com';
     const teamKey = activeTeam?.id || 'local_team';
     if (!isMainAdmin || loading || seedingCostaSur || pdvs.length > 0) return;
     if (autoSeedTriggeredRef.current === teamKey) return;
@@ -828,7 +903,15 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     }
     autoSeedTriggeredRef.current = teamKey;
     handleSeedCostaSur(true);
-  }, [currentUserEmail, activeTeam?.id, loading, seedingCostaSur, pdvs.length, handleSeedCostaSur]);
+  }, [
+    isSupervisorOrAbove,
+    currentUserEmail,
+    activeTeam?.id,
+    loading,
+    seedingCostaSur,
+    pdvs.length,
+    handleSeedCostaSur,
+  ]);
 
   // --- Optional PIN Unlock & Self-Config ---
   const handleUnlockPdvWithPin = async (pdv: AlbumPdvRecord) => {
@@ -1401,7 +1484,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-slate-500">
-                {ALBUM_BRAND_META[pdv.marca].label} · {pdv.codigoPdv}
+                {getAlbumBrandMeta(pdv.marca).label} · {pdv.codigoPdv}
               </p>
               <h2 className="text-base font-bold text-slate-900 truncate">{pdv.nombrePdv}</h2>
             </div>
@@ -1468,10 +1551,10 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       storePhotos.some((p) => p.ranura === slot.ranura && p.estado !== 'DEVUELTA'),
     ).length;
     const approvedCount = storePhotos.filter((p) => p.estado === 'APROBADA').length;
-    const brand = ALBUM_BRAND_META[pdv.marca];
+    const brand = getAlbumBrandMeta(pdv.marca);
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-4">
         {/* Store Header Bar */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1503,10 +1586,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate mt-0.5">
                   {pdv.nombrePdv}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {pdv.assignedEmail
-                    ? `Responsable: ${pdv.assignedName || pdv.assignedEmail} · ${pdv.assignedEmail}`
-                    : 'Sin correo asignado aún'}
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {pdv.direccionOficial
+                    ? pdv.direccionOficial
+                    : pdv.assignedEmail
+                    ? `Responsable: ${pdv.assignedName || pdv.assignedEmail}`
+                    : 'Punto de venta activo'}
                 </p>
               </div>
             </div>
@@ -1522,17 +1607,17 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
                 >
                   {pdv.hasPin ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                  <span>{pdv.hasPin ? 'PIN activo' : 'Poner PIN opcional'}</span>
+                  <span>{pdv.hasPin ? 'PIN activo' : 'PIN opcional'}</span>
                 </button>
               )}
-              {isSupervisorOrAbove && (
+              {(isSupervisorOrAbove || !isCloudTeam) && (
                 <button
                   type="button"
                   onClick={() => openEditPdvModal(pdv)}
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
                 >
                   <Pencil className="w-3.5 h-3.5" />
-                  <span>Editar tienda</span>
+                  <span>Editar punto</span>
                 </button>
               )}
             </div>
@@ -1540,7 +1625,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
           {/* Progress Strip */}
           <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-4 text-xs text-slate-600 font-mono-tabular">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono-tabular">
               <span>
                 Avance:{' '}
                 <strong className="text-slate-900">
@@ -1553,7 +1638,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 Aprobadas: <strong className="text-emerald-700">{approvedCount}</strong>
               </span>
               <span aria-hidden="true">·</span>
-              <span>Solo geolocalización (sin tarjeta)</span>
+              <span>Solo marca de geolocalización</span>
             </div>
             <div className="w-full sm:w-44 h-2 rounded-full bg-slate-100 overflow-hidden">
               <div
@@ -1565,6 +1650,71 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               />
             </div>
           </div>
+        </div>
+
+        {/* Team Photo-Taking Instructions Card (Clean, collapsible) */}
+        <div
+          className="rounded-2xl border bg-white overflow-hidden"
+          style={{borderColor: uiTheme.softBorder}}
+        >
+          <button
+            type="button"
+            onClick={() => setShowTeamPhotoGuide((v) => !v)}
+            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+            style={{backgroundColor: uiTheme.softBg}}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <BookOpen className="w-4 h-4 shrink-0" style={{color: uiTheme.primary}} />
+              <span className="text-xs font-bold truncate" style={{color: uiTheme.textOnLight}}>
+                Instrucciones de toma de fotos para el equipo
+              </span>
+            </div>
+            {showTeamPhotoGuide ? (
+              <ChevronUp className="w-4 h-4 shrink-0" style={{color: uiTheme.primary}} />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" style={{color: uiTheme.primary}} />
+            )}
+          </button>
+          {showTeamPhotoGuide && (
+            <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-600 bg-white">
+              <div className="flex items-start gap-2">
+                <span
+                  className="w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white"
+                  style={{background: uiTheme.activeBg}}
+                >
+                  1
+                </span>
+                <p className="leading-relaxed">
+                  <strong>Aviso iluminado de noche:</strong> toma las fotos del aviso exterior con
+                  las luces encendidas y el celular en posición horizontal.
+                </p>
+              </div>
+              <div className="flex items-start gap-2">
+                <span
+                  className="w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white"
+                  style={{background: uiTheme.activeBg}}
+                >
+                  2
+                </span>
+                <p className="leading-relaxed">
+                  <strong>Solo geolocalización:</strong> al usar <em>Tomar con GeoCam</em> la foto
+                  sale limpia únicamente con su marca de ubicación y fecha (sin tarjeta).
+                </p>
+              </div>
+              <div className="flex items-start gap-2">
+                <span
+                  className="w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white"
+                  style={{background: uiTheme.activeBg}}
+                >
+                  3
+                </span>
+                <p className="leading-relaxed">
+                  <strong>Zonas opcionales:</strong> si tu punto no tiene parque infantil o alguna
+                  ranura opcional, pulsa <strong>No aplica</strong> para completar tu avance.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Editable Photo Slots Grid */}
@@ -1754,7 +1904,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               aria-label="Seleccionar mes"
               className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 font-mono-tabular focus:outline-none focus:border-slate-900"
             />
-            {onOpenTeamHub && (
+            {isSupervisorOrAbove && onOpenTeamHub && (
               <button
                 type="button"
                 onClick={onOpenTeamHub}
@@ -1767,32 +1917,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           </div>
         </div>
 
-        {/* Local Mode Gentle Notice */}
-        {!isCloudTeam && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900">
-                Estás trabajando en Modo Local (sin nube)
-              </p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Puedes crear tiendas, importar Excel y generar PowerPoint aquí mismo. Inicia sesión
-                con Google para sincronizar con tu equipo y respaldar en Google Drive.
-              </p>
-            </div>
-            {onSignInGoogle && (
-              <button
-                type="button"
-                onClick={onSignInGoogle}
-                style={{background: uiTheme.activeBg}}
-                className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-              >
-                Iniciar sesión con Google
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* CASE A: STORE LEADER (NON-SUPERVISOR) */}
+        {/* CASE A: STORE LEADER (NON-SUPERVISOR OR LEADER PROFILE MODE) */}
         {!isSupervisorOrAbove ? (
           pdvs.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
@@ -1804,30 +1929,44 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-base font-extrabold text-slate-900">
-                  Aún no tienes una tienda asignada
+                  Registra tu punto de venta
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Tu administrador debe asignar tu correo a tu punto de venta desde{' '}
-                  <strong>Equipo</strong> o <strong>Álbum de Fotos</strong> para que entres directo
-                  a tu tienda.
+                  Registra tu tienda con su ubicación para tomar las fotos del mes y que la cámara
+                  detecte automáticamente tu punto al instante.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={openCreatePdvModal}
+                style={{background: uiTheme.activeBg}}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl text-white text-sm font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Registrar mi punto de venta</span>
+              </button>
               {currentUserEmail && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono-tabular text-slate-700 truncate">
-                    {currentUserEmail}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(currentUserEmail).catch(() => {});
-                      onNotify('Tu correo fue copiado para compartirlo con el líder.');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar correo</span>
-                  </button>
+                <div className="pt-2 border-t border-slate-100 space-y-2 text-left">
+                  <p className="text-[11px] text-slate-500">
+                    Si tu gerente ya creó las tiendas del equipo, compártele tu correo para que te
+                    asigne:
+                  </p>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono-tabular text-slate-700 truncate">
+                      {currentUserEmail}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(currentUserEmail).catch(() => {});
+                        onNotify('Tu correo fue copiado para compartirlo con tu gerente.');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1835,12 +1974,23 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             renderStoreWorkspace(selectedPdv)
           ) : (
             <div className="space-y-3">
-              <p className="text-sm font-bold text-slate-800">
-                Tus tiendas asignadas ({pdvs.length})
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-slate-800">
+                  Tus puntos de venta ({pdvs.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={openCreatePdvModal}
+                  style={{background: uiTheme.activeBg}}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Registrar punto</span>
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {pdvs.map((pdv) => {
-                  const brand = ALBUM_BRAND_META[pdv.marca];
+                  const brand = getAlbumBrandMeta(pdv.marca);
                   const count = getStorePhotos(pdv).length;
                   return (
                     <button
@@ -1857,8 +2007,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       </div>
                       <p className="text-base font-bold text-slate-900 truncate">{pdv.nombrePdv}</p>
                       <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                        <span>{pdv.ciudad || 'Sin ciudad'}</span>
-                        <span className="font-mono-tabular font-semibold text-slate-700">
+                        <span className="truncate">{pdv.ciudad || 'Sin ciudad'}</span>
+                        <span className="font-mono-tabular font-semibold text-slate-700 shrink-0">
                           {count} foto{count === 1 ? '' : 's'}
                           {pdv.hasPin ? ' · PIN' : ''}
                         </span>
@@ -1881,7 +2031,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     {id: 'stores', label: `Tiendas (${pdvs.length})`, icon: Store},
                     {id: 'review', label: `Revisión (${stats.pending})`, icon: ShieldCheck},
                     {id: 'export', label: 'Cierre y Drive', icon: Presentation},
-                    {id: 'slots', label: `Ranuras (${config.slots.length})`, icon: SlidersHorizontal},
+                    {id: 'templates', label: 'Generar Plantillas', icon: SlidersHorizontal},
                   ] as const
                 ).map((t) => {
                   const Icon = t.icon;
@@ -1904,152 +2054,51 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               </div>
 
               {adminTab === 'stores' && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href="/Plantilla_Tiendas_GeoCam.xlsx"
-                    download="Plantilla_Tiendas_GeoCam.xlsx"
-                    onClick={() =>
-                      onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
-                    }
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
-                    <span>Descargar Plantilla Excel</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => excelInputRef.current?.click()}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Subir Excel</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openCreatePdvModal}
-                    style={{background: uiTheme.activeBg}}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Nueva tienda</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={openCreatePdvModal}
+                  style={{background: uiTheme.activeBg}}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nueva tienda</span>
+                </button>
               )}
             </div>
 
-            {/* ADMIN TAB 1: STORES ROSTER, EXCEL TEMPLATE BAR & ZERO-STATE STARTER */}
+            {/* ADMIN TAB 1: STORES ROSTER (PRIMARY FOCUS — NO EXCEL CLUTTER AT TOP) */}
             {adminTab === 'stores' && (
               <>
-                {/* Always-Visible Excel Template, Export & Manual Control Card */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      <FileSpreadsheet className="w-4 h-4 shrink-0" style={{color: uiTheme.primary}} />
-                      <span>Plantilla Excel y carga masiva de puntos de venta</span>
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Descarga la plantilla oficial (.xlsx), llénala con tus tiendas, correos de líder y PIN opcional, y súbela aquí para crear o actualizar hasta 150 puntos en 1 paso.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <a
-                      href="/Plantilla_Tiendas_GeoCam.xlsx"
-                      download="Plantilla_Tiendas_GeoCam.xlsx"
-                      onClick={() =>
-                        onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
-                      }
-                      style={{borderColor: uiTheme.softBorder, backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold hover:opacity-90 cursor-pointer whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Plantilla vacía (.xlsx)</span>
-                    </a>
-                    {pdvs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadTemplateAction(true)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Exportar mis {pdvs.length} tiendas (.xlsx)</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleSaveTemplateToDrive(pdvs.length > 0)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
-                    >
-                      <CloudUpload className="w-3.5 h-3.5" />
-                      <span>Guardar en Drive</span>
-                    </button>
-                  </div>
-                </div>
-
                 {pdvs.length === 0 ? (
                   <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
                     <div className="max-w-xl space-y-1.5">
                       <h2 className="text-lg font-extrabold text-slate-900">
-                        Configura los puntos de venta de tu equipo
+                        Activa los puntos de venta de tu equipo
                       </h2>
                       <p className="text-sm text-slate-600 leading-relaxed">
-                        Todo funciona directamente desde GeoCam sin conectores externos ni errores
-                        de red. Elige cómo quieres cargar tus tiendas (Popsy, Juan Valdez o Cookie
-                        Jaar):
+                        Unidades de negocio disponibles: <strong>Popsy</strong>,{' '}
+                        <strong>Juan Valdez</strong> y <strong>Popsy + Kokoriko</strong>. Comienza
+                        creando tus tiendas o precargando la base Costa Sur:
                       </p>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
                         <div className="space-y-2">
-                          <FileSpreadsheet
-                            className="w-6 h-6"
-                            style={{color: uiTheme.primary}}
-                          />
-                          <h3 className="text-sm font-bold text-slate-900">
-                            1. Subir plantilla Excel
-                          </h3>
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            Ideal para cargar 15 o más tiendas con sus correos de líder y PIN
-                            opcional en un solo paso.
-                          </p>
-                        </div>
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => excelInputRef.current?.click()}
-                            style={{background: uiTheme.activeBg}}
-                            className="w-full min-h-[42px] rounded-xl text-white text-xs font-bold cursor-pointer"
-                          >
-                            Subir archivo Excel (.xlsx)
-                          </button>
-                          <a
-                            href="/Plantilla_Tiendas_GeoCam.xlsx"
-                            download="Plantilla_Tiendas_GeoCam.xlsx"
-                            onClick={() =>
-                              onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
-                            }
-                            className="w-full min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                          >
-                            Descargar plantilla (.xlsx)
-                          </a>
-                        </div>
-                      </div>
-
-                      <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
-                        <div className="space-y-2">
                           <Plus className="w-6 h-6" style={{color: uiTheme.primary}} />
                           <h3 className="text-sm font-bold text-slate-900">
-                            2. Crear tienda manual
+                            1. Crear tienda manual
                           </h3>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Agrega cada punto una por una eligiendo marca, ciudad y seleccionando el
-                            integrante de tu equipo.
+                            Agrega cada punto eligiendo marca, ciudad, GPS y asignando el correo
+                            del líder.
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={openCreatePdvModal}
-                          className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 cursor-pointer"
+                          style={{background: uiTheme.activeBg}}
+                          className="w-full min-h-[42px] rounded-xl text-white text-xs font-bold cursor-pointer"
                         >
                           Agregar primera tienda
                         </button>
@@ -2059,11 +2108,11 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         <div className="space-y-2">
                           <Sparkles className="w-6 h-6" style={{color: uiTheme.primary}} />
                           <h3 className="text-sm font-bold text-slate-900">
-                            3. Cargar base Costa Sur
+                            2. Cargar base Costa Sur
                           </h3>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Precarga 12 puntos base de Popsy, Juan Valdez y Cookie Jaar listos para
-                            asignar correos y editar.
+                            Precarga 12 puntos base de Popsy, Juan Valdez y Popsy + Kokoriko listos
+                            para asignar correos.
                           </p>
                         </div>
                         <button
@@ -2073,6 +2122,29 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                           className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 disabled:opacity-50 cursor-pointer"
                         >
                           {seedingCostaSur ? 'Cargando puntos...' : 'Cargar base Costa Sur'}
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-2">
+                          <FileSpreadsheet
+                            className="w-6 h-6"
+                            style={{color: uiTheme.primary}}
+                          />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            3. Carga masiva Excel
+                          </h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Descarga o sube tu plantilla Excel con 15+ tiendas desde el módulo de
+                            plantillas.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAdminTab('templates')}
+                          className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 cursor-pointer"
+                        >
+                          Ir a Generar Plantillas
                         </button>
                       </div>
                     </div>
@@ -2107,7 +2179,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Brand Filter + Search */}
+                    {/* Brand Filter (3 business units) + Search */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
                         {(
@@ -2115,7 +2187,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                             {id: 'ALL', label: 'Todas'},
                             {id: 'POPSY', label: 'Popsy'},
                             {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
-                            {id: 'COOKIE_JAAR', label: 'Cookie Jaar'},
+                            {id: 'POPSY_KOKORIKO', label: 'Popsy + Kokoriko'},
                           ] as const
                         ).map((b) => {
                           const active = brandFilter === b.id;
@@ -2124,9 +2196,10 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                               key={b.id}
                               type="button"
                               onClick={() => setBrandFilter(b.id)}
+                              style={active ? {background: uiTheme.activeBg} : undefined}
                               className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
                                 active
-                                  ? 'bg-slate-900 text-white'
+                                  ? 'text-white'
                                   : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
@@ -2151,23 +2224,30 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     {/* Stores Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       {filteredPdvs.map((pdv) => {
-                        const brand = ALBUM_BRAND_META[pdv.marca];
+                        const brand = getAlbumBrandMeta(pdv.marca);
                         const pdvPhotos = getStorePhotos(pdv);
                         const approved = pdvPhotos.filter((p) => p.estado === 'APROBADA').length;
                         const pending = pdvPhotos.filter((p) => p.estado === 'PENDIENTE').length;
                         const totalSlots = Math.max(1, config.slots.length);
+                        const hasCoords = typeof pdv.lat === 'number' && typeof pdv.lng === 'number';
 
                         return (
                           <div
                             key={pdv.id}
-                            className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                            className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
                           >
                             <div className="space-y-2">
                               <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                                 <span className="font-bold" style={{color: brand.textHex}}>
                                   {brand.label}
                                 </span>
-                                <span className="font-mono-tabular">
+                                <span className="font-mono-tabular flex items-center gap-1">
+                                  {hasCoords && (
+                                    <MapPin
+                                      className="w-3 h-3"
+                                      style={{color: uiTheme.primary}}
+                                    />
+                                  )}
                                   {pdv.codigoPdv}
                                   {pdv.hasPin ? ' · PIN' : ''}
                                 </span>
@@ -2223,6 +2303,27 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         );
                       })}
                     </div>
+
+                    {/* Discreet footer link to Generar Plantillas at the BOTTOM */}
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3">
+                      <p className="text-xs text-slate-500">
+                        ¿Necesitas descargar o subir plantillas Excel masivas o editar ranuras de
+                        fotos?
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAdminTab('templates')}
+                        style={{
+                          borderColor: uiTheme.softBorder,
+                          backgroundColor: uiTheme.softBg,
+                          color: uiTheme.textOnLight,
+                        }}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Ir a Generar Plantillas</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </>
@@ -2245,13 +2346,40 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         key={f.id}
                         type="button"
                         onClick={() => setReviewStatusFilter(f.id)}
+                        style={
+                          reviewStatusFilter === f.id ? {background: uiTheme.activeBg} : undefined
+                        }
                         className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
                           reviewStatusFilter === f.id
-                            ? 'bg-slate-900 text-white'
+                            ? 'text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                    {(
+                      [
+                        {id: 'ALL', label: 'Todas'},
+                        {id: 'POPSY', label: 'Popsy'},
+                        {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
+                        {id: 'POPSY_KOKORIKO', label: 'Popsy + Kokoriko'},
+                      ] as const
+                    ).map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setBrandFilter(b.id)}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                          brandFilter === b.id
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {b.label}
                       </button>
                     ))}
                   </div>
@@ -2264,7 +2392,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {filteredReviewPhotos.map((ph) => {
-                      const brand = ALBUM_BRAND_META[ph.marca];
+                      const brand = getAlbumBrandMeta(ph.marca);
                       const busy = reviewBusyId === ph.id;
                       return (
                         <div
@@ -2348,289 +2476,451 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
             {/* ADMIN TAB 3: CLOSING PPTX, ZIP & GOOGLE DRIVE BACKUP */}
             {adminTab === 'export' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Presentación de Cierre y Respaldo en Drive
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Genera el PowerPoint oficial del mes con todas las tiendas y respalda fotos y
-                      presentación directamente en tu Google Drive.
-                    </p>
-                  </div>
-
-                  <div className="space-y-3">
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Título de la portada
-                      </label>
-                      <input
-                        type="text"
-                        value={coverTitleDraft}
-                        onChange={(e) => setCoverTitleDraft(e.target.value)}
-                        className="w-full h-11 rounded-xl border border-slate-200 px-3.5 text-sm focus:outline-none focus:border-slate-900"
-                      />
+                      <h2 className="text-base font-bold text-slate-900">
+                        Presentación de Cierre y Respaldo en Drive
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Genera el PowerPoint mensual con todas las tiendas y respalda fotos y
+                        presentación directamente en tu Google Drive.
+                      </p>
                     </div>
 
-                    <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={onlyApprovedExport}
-                        onChange={(e) => setOnlyApprovedExport(e.target.checked)}
-                        className="w-4 h-4 accent-teal-700"
-                      />
-                      <span>Incluir solo fotos aprobadas ({stats.approved})</span>
-                    </label>
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Título de la portada
+                        </label>
+                        <input
+                          type="text"
+                          value={coverTitleDraft}
+                          onChange={(e) => setCoverTitleDraft(e.target.value)}
+                          className="w-full h-11 rounded-xl border border-slate-200 px-3.5 text-sm focus:outline-none focus:border-slate-900"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={onlyApprovedExport}
+                          onChange={(e) => setOnlyApprovedExport(e.target.checked)}
+                          className="w-4 h-4 accent-teal-700"
+                        />
+                        <span>Incluir solo fotos aprobadas ({stats.approved})</span>
+                      </label>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2">
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => handleDownloadPptx(true)}
+                        style={{background: uiTheme.activeBg}}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+                      >
+                        <CloudUpload className="w-4 h-4" />
+                        <span>Emitir PowerPoint y guardar en Google Drive</span>
+                      </button>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          disabled={exportBusy}
+                          onClick={() => handleDownloadPptx(false)}
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Presentation className="w-4 h-4" />
+                          <span>Solo descargar .PPTX</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={exportBusy}
+                          onClick={handleDownloadPhotosZip}
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
+                        >
+                          <FileArchive className="w-4 h-4" />
+                          <span>Descargar fotos (.ZIP)</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={requestDriveBackupAllPeriodPhotos}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                      >
+                        <CloudUpload className="w-4 h-4" />
+                        <span>
+                          Respaldar fotos pendientes en Drive ({stats.backedUp}/{stats.total} en
+                          Drive)
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-2.5 pt-2">
-                    <button
-                      type="button"
-                      disabled={exportBusy}
-                      onClick={() => handleDownloadPptx(true)}
-                      style={{background: uiTheme.activeBg}}
-                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
-                    >
-                      <CloudUpload className="w-4 h-4" />
-                      <span>Emitir PowerPoint y guardar en Google Drive</span>
-                    </button>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        disabled={exportBusy}
-                        onClick={() => handleDownloadPptx(false)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Presentation className="w-4 h-4" />
-                        <span>Solo descargar .PPTX</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={exportBusy}
-                        onClick={handleDownloadPhotosZip}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
-                      >
-                        <FileArchive className="w-4 h-4" />
-                        <span>Descargar fotos (.ZIP)</span>
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={requestDriveBackupAllPeriodPhotos}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
-                    >
-                      <CloudUpload className="w-4 h-4" />
-                      <span>
-                        Respaldar fotos pendientes en Drive ({stats.backedUp}/{stats.total} en
-                        Drive)
-                      </span>
-                    </button>
+                  {/* Emission Audit History */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Historial de Cierres Emitidos ({emissions.length})
+                    </h2>
+                    {emissions.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        Cuando emitas una presentación mensual a Google Drive aparecerá aquí con su
+                        enlace directo.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {emissions.map((em) => (
+                          <div
+                            key={em.id}
+                            className="py-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-900 truncate">
+                                {formatAlbumPeriodoEs(em.periodo)} · {em.totalDiapositivas} slides
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {em.nombreArchivo} · {em.emitidaPorNombre}
+                              </p>
+                            </div>
+                            {em.driveUrl && (
+                              <a
+                                href={em.driveUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Drive</span>
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Emission Audit History */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                  <h2 className="text-base font-bold text-slate-900">
-                    Historial de Cierres Emitidos ({emissions.length})
-                  </h2>
-                  {emissions.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      Cuando emitas una presentación mensual a Google Drive aparecerá aquí con su
-                      enlace directo.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-slate-100">
-                      {emissions.map((em) => (
-                        <div
-                          key={em.id}
-                          className="py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 truncate">
-                              {formatAlbumPeriodoEs(em.periodo)} · {em.totalDiapositivas} slides
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">
-                              {em.nombreArchivo} · {em.emitidaPorNombre}
-                            </p>
-                          </div>
-                          {em.driveUrl && (
-                            <a
-                              href={em.driveUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Drive</span>
-                            </a>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                {/* Closing / Download notes cleanly at the bottom */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 text-xs text-slate-500 space-y-1">
+                  <p className="font-bold text-slate-700">Notas de descarga y respaldo</p>
+                  <p>
+                    Las presentaciones PowerPoint (.pptx) y las fotos se organizan automáticamente
+                    en tu Google Drive dentro de{' '}
+                    <span className="font-mono-tabular text-slate-700">
+                      GeoCam / Álbum de Fotos - {periodo}
+                    </span>
+                    .
+                  </p>
                 </div>
               </div>
             )}
 
-            {/* ADMIN TAB 4: EDITABLE PHOTO SLOTS */}
-            {adminTab === 'slots' && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Ranuras de Fotos Editables ({slotsDraft.length}/20)
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Personaliza qué fotos debe tomar cada tienda cada mes. Los cambios se aplican
-                      al instante para todo tu equipo.
-                    </p>
+            {/* ADMIN TAB 4: GENERAR PLANTILLAS (EXCEL GENERATOR + EDITABLE SLOTS + BOTTOM INSTRUCTIONS) */}
+            {adminTab === 'templates' && (
+              <div className="space-y-5">
+                {/* Section 1: Excel Store Template Generator & Bulk Importer */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <FileSpreadsheet className="w-5 h-5" style={{color: uiTheme.primary}} />
+                        <span>Generar Plantilla Excel de Tiendas</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Genera la plantilla lista para Popsy, Juan Valdez y Popsy + Kokoriko,
+                        exporta tu directorio actual o sube un Excel para actualizar hasta 150
+                        puntos.
+                      </p>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={savingSlots}
-                    onClick={handleSaveSlotsConfig}
-                    style={{background: uiTheme.activeBg}}
-                    className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    {savingSlots ? 'Guardando...' : 'Guardar ranuras'}
-                  </button>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => excelInputRef.current?.click()}
+                      style={{background: uiTheme.activeBg}}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>Subir Excel lleno (.xlsx)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadTemplateAction(false)}
+                      style={{
+                        borderColor: uiTheme.softBorder,
+                        backgroundColor: uiTheme.softBg,
+                        color: uiTheme.textOnLight,
+                      }}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Descargar plantilla vacía</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={pdvs.length === 0}
+                      onClick={() => handleDownloadTemplateAction(true)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-semibold text-slate-800 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Exportar mis {pdvs.length} tiendas</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSaveTemplateToDrive(pdvs.length > 0)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                    >
+                      <CloudUpload className="w-4 h-4" />
+                      <span>Guardar plantilla en Drive</span>
+                    </button>
+                  </div>
+
+                  {pdvs.length === 0 && (
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-slate-500">
+                        ¿Quieres arrancar rápido con los 12 puntos de referencia de Costa Sur?
+                      </p>
+                      <button
+                        type="button"
+                        disabled={seedingCostaSur}
+                        onClick={() => handleSeedCostaSur(false)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                        <span>{seedingCostaSur ? 'Cargando...' : 'Cargar base Costa Sur'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="divide-y divide-slate-100">
-                  {slotsDraft.map((slot, idx) => (
-                    <div
-                      key={slot.id}
-                      className="py-3 flex flex-wrap items-center justify-between gap-3"
+                {/* Section 2: Editable Photo Slots Template */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Plantilla de Ranuras de Fotos ({slotsDraft.length}/20)
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Personaliza qué fotos debe tomar cada tienda cada mes. Los cambios se
+                        aplican al instante para todo tu equipo.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingSlots}
+                      onClick={handleSaveSlotsConfig}
+                      style={{background: uiTheme.activeBg}}
+                      className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
                     >
-                      <div className="flex-1 min-w-[200px] space-y-1.5">
-                        <input
-                          type="text"
-                          value={slot.ranura}
-                          onChange={(e) =>
-                            setSlotsDraft((prev) =>
-                              prev.map((s, i) =>
-                                i === idx
-                                  ? {...s, ranura: e.target.value, shortLabel: e.target.value}
-                                  : s,
-                              ),
-                            )
-                          }
-                          className="w-full h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                        <input
-                          type="text"
-                          value={slot.hint}
-                          onChange={(e) =>
-                            setSlotsDraft((prev) =>
-                              prev.map((s, i) => (i === idx ? {...s, hint: e.target.value} : s)),
-                            )
-                          }
-                          placeholder="Indicación breve para el líder de punto..."
-                          className="w-full h-8 rounded-lg border border-slate-200 px-3 text-xs text-slate-600 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
+                      {savingSlots ? 'Guardando...' : 'Guardar ranuras'}
+                    </button>
+                  </div>
 
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <div className="divide-y divide-slate-100">
+                    {slotsDraft.map((slot, idx) => (
+                      <div
+                        key={slot.id}
+                        className="py-3 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex-1 min-w-[200px] space-y-1.5">
                           <input
-                            type="checkbox"
-                            checked={slot.required}
+                            type="text"
+                            value={slot.ranura}
                             onChange={(e) =>
                               setSlotsDraft((prev) =>
                                 prev.map((s, i) =>
-                                  i === idx ? {...s, required: e.target.checked} : s,
+                                  i === idx
+                                    ? {...s, ranura: e.target.value, shortLabel: e.target.value}
+                                    : s,
                                 ),
                               )
                             }
-                            className="w-4 h-4 accent-teal-700"
+                            className="w-full h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-900 focus:outline-none focus:border-slate-900"
                           />
-                          <span>Obligatoria</span>
-                        </label>
+                          <input
+                            type="text"
+                            value={slot.hint}
+                            onChange={(e) =>
+                              setSlotsDraft((prev) =>
+                                prev.map((s, i) => (i === idx ? {...s, hint: e.target.value} : s)),
+                              )
+                            }
+                            placeholder="Indicación breve para el líder de punto..."
+                            className="w-full h-8 rounded-lg border border-slate-200 px-3 text-xs text-slate-600 focus:outline-none focus:border-slate-900"
+                          />
+                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSlot(idx, -1)}
-                          disabled={idx === 0}
-                          aria-label="Subir ranura"
-                          className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSlot(idx, 1)}
-                          disabled={idx === slotsDraft.length - 1}
-                          aria-label="Bajar ranura"
-                          className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={slotsDraft.length <= 1}
-                          onClick={() =>
-                            setSlotsDraft((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label="Quitar ranura"
-                          className="w-8 h-8 rounded-lg border border-red-200 bg-red-50 flex items-center justify-center text-red-700 disabled:opacity-30 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={slot.required}
+                              onChange={(e) =>
+                                setSlotsDraft((prev) =>
+                                  prev.map((s, i) =>
+                                    i === idx ? {...s, required: e.target.checked} : s,
+                                  ),
+                                )
+                              }
+                              className="w-4 h-4 accent-teal-700"
+                            />
+                            <span>Obligatoria</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSlot(idx, -1)}
+                            disabled={idx === 0}
+                            aria-label="Subir ranura"
+                            className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSlot(idx, 1)}
+                            disabled={idx === slotsDraft.length - 1}
+                            aria-label="Bajar ranura"
+                            className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={slotsDraft.length <= 1}
+                            onClick={() =>
+                              setSlotsDraft((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Quitar ranura"
+                            className="w-8 h-8 rounded-lg border border-red-200 bg-red-50 flex items-center justify-center text-red-700 disabled:opacity-30 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
+                    ))}
+                  </div>
+
+                  {/* Add new slot */}
+                  <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-4">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Nueva ranura
+                      </label>
+                      <input
+                        type="text"
+                        value={newSlotName}
+                        onChange={(e) => setNewSlotName(e.target.value)}
+                        placeholder="Ej. Vitrina principal iluminada"
+                        className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+                      />
                     </div>
-                  ))}
+                    <div className="sm:col-span-5">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Indicación
+                      </label>
+                      <input
+                        type="text"
+                        value={newSlotHint}
+                        onChange={(e) => setNewSlotHint(e.target.value)}
+                        placeholder="Descripción opcional..."
+                        className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newSlotRequired}
+                          onChange={(e) => setNewSlotRequired(e.target.checked)}
+                          className="w-4 h-4 accent-teal-700"
+                        />
+                        <span>Oblig.</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddCustomSlot}
+                        className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                      >
+                        + Agregar
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Add new slot */}
-                <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                  <div className="sm:col-span-4">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Nueva ranura
-                    </label>
-                    <input
-                      type="text"
-                      value={newSlotName}
-                      onChange={(e) => setNewSlotName(e.target.value)}
-                      placeholder="Ej. Vitrina principal iluminada"
-                      className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-5">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Indicación
-                    </label>
-                    <input
-                      type="text"
-                      value={newSlotHint}
-                      onChange={(e) => setNewSlotHint(e.target.value)}
-                      placeholder="Descripción opcional..."
-                      className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-3 flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newSlotRequired}
-                        onChange={(e) => setNewSlotRequired(e.target.checked)}
-                        className="w-4 h-4 accent-teal-700"
-                      />
-                      <span>Oblig.</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleAddCustomSlot}
-                      className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                {/* Section 3 (AT THE VERY BOTTOM): Download & Filling Instructions */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Instrucciones de descarga y llenado de la plantilla Excel
+                    </h3>
+                    <a
+                      href="/Plantilla_Tiendas_GeoCam.xlsx"
+                      download="Plantilla_Tiendas_GeoCam.xlsx"
+                      onClick={() => onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold underline"
+                      style={{color: uiTheme.primary}}
                     >
-                      + Agregar
-                    </button>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Descarga directa (.xlsx)</span>
+                    </a>
                   </div>
+                  <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                    <li>
+                      Descarga la plantilla y llena una fila por punto de venta en la hoja{' '}
+                      <strong>Tiendas</strong>.
+                    </li>
+                    <li>
+                      En la columna <strong>Marca</strong> usa{' '}
+                      <span className="font-mono-tabular text-slate-800">POPSY</span>,{' '}
+                      <span className="font-mono-tabular text-slate-800">JUAN_VALDEZ</span> o{' '}
+                      <span className="font-mono-tabular text-slate-800">POPSY_KOKORIKO</span>{' '}
+                      (Popsy + Kokoriko es una sola unidad de negocio).
+                    </li>
+                    <li>
+                      Asigna el <strong>Correo_Lider</strong> de Google para que cada líder vea
+                      únicamente su tienda. El campo <strong>PIN_Opcional</strong> puede quedar en
+                      blanco para acceso directo.
+                    </li>
+                    <li>
+                      Opcionalmente agrega <strong>Latitud</strong> y <strong>Longitud</strong>{' '}
+                      para que la cámara apunte al punto de venta más cercano de forma automática.
+                    </li>
+                  </ol>
                 </div>
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Local Mode Gentle Sync Prompt — Placed cleanly at the bottom so stores & photos lead */}
+        {!isCloudTeam && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-800">
+                Guardado local en este dispositivo
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Inicia sesión con Google si deseas sincronizar tus tiendas en la nube con tu equipo
+                y respaldar en Google Drive.
+              </p>
+            </div>
+            {onSignInGoogle && (
+              <button
+                type="button"
+                onClick={onSignInGoogle}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap"
+              >
+                Conectar con Google
+              </button>
             )}
           </div>
         )}
@@ -2657,10 +2947,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Marca</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Unidad de negocio
+                </label>
                 <div className="grid grid-cols-3 gap-2">
-                  {(['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] as AlbumMarca[]).map((m) => {
-                    const meta = ALBUM_BRAND_META[m];
+                  {SELECTABLE_ALBUM_MARCAS.map((m) => {
+                    const meta = getAlbumBrandMeta(m);
                     const active = pdvFormMarca === m;
                     return (
                       <button
@@ -2672,7 +2964,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                             ? {backgroundColor: meta.colorHex, borderColor: meta.colorHex}
                             : undefined
                         }
-                        className={`min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer ${
+                        className={`min-h-[42px] px-2 rounded-xl border text-xs font-bold cursor-pointer leading-tight ${
                           active
                             ? 'text-white'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -2692,7 +2984,13 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     type="text"
                     value={pdvFormCode}
                     onChange={(e) => setPdvFormCode(e.target.value.toUpperCase())}
-                    placeholder="PY-01"
+                    placeholder={
+                      pdvFormMarca === 'JUAN_VALDEZ'
+                        ? 'JV-01'
+                        : pdvFormMarca === 'POPSY_KOKORIKO'
+                        ? 'PK-01'
+                        : 'PY-01'
+                    }
                     className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-mono-tabular focus:outline-none focus:border-slate-900"
                   />
                 </div>
@@ -2723,59 +3021,91 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Dirección de referencia
+                    Dirección completa
                   </label>
                   <input
                     type="text"
                     value={pdvFormAddress}
                     onChange={(e) => setPdvFormAddress(e.target.value)}
-                    placeholder="Opcional"
+                    placeholder="Ej. Carrera 4W #32-18"
                     className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-slate-900"
                   />
                 </div>
               </div>
 
-              {/* Assign Store Leader by Team Member or Email */}
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                <label className="block text-xs font-bold text-slate-800">
-                  Líder asignado (correo Google)
-                </label>
-                {members.length > 0 && (
-                  <select
-                    value={
-                      members.some(
-                        (m) => (m.email || '').toLowerCase() === pdvFormEmail.toLowerCase(),
-                      )
-                        ? pdvFormEmail.toLowerCase()
-                        : ''
-                    }
-                    onChange={(e) => {
-                      if (e.target.value) setPdvFormEmail(e.target.value);
-                    }}
-                    className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
-                  >
-                    <option value="">Elegir de los integrantes del equipo...</option>
-                    {members.map((m) => (
-                      <option key={m.uid} value={(m.email || '').toLowerCase()}>
-                        {m.displayName} {m.email ? `(${m.email})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    value={pdvFormEmail}
-                    onChange={(e) => setPdvFormEmail(e.target.value)}
-                    placeholder="correo.lider@gmail.com"
-                    className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:outline-none focus:border-slate-900"
-                  />
+              {/* GPS capture for Camera automatic nearest PDV detection */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" style={{color: uiTheme.primary}} />
+                    <span>Ubicación para detección en cámara</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {typeof pdvFormLat === 'number' && typeof pdvFormLng === 'number'
+                      ? 'Ubicación GPS vinculada: la cámara apuntará a esta tienda al estar cerca.'
+                      : 'Toca el botón cuando estés en la tienda para vincular su ubicación.'}
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Quien ingrese con este correo solo verá esta tienda asignada.
-                </p>
+                <button
+                  type="button"
+                  onClick={handleCaptureCurrentGpsForPdv}
+                  style={{
+                    borderColor: uiTheme.softBorder,
+                    backgroundColor: uiTheme.softBg,
+                    color: uiTheme.textOnLight,
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer shrink-0"
+                >
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  <span>
+                    {typeof pdvFormLat === 'number' ? 'Actualizar GPS' : 'Usar mi GPS actual'}
+                  </span>
+                </button>
               </div>
+
+              {/* Assign Store Leader by Team Member or Email (Admin only) */}
+              {isSupervisorOrAbove && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Líder asignado (correo Google)
+                  </label>
+                  {members.length > 0 && (
+                    <select
+                      value={
+                        members.some(
+                          (m) => (m.email || '').toLowerCase() === pdvFormEmail.toLowerCase(),
+                        )
+                          ? pdvFormEmail.toLowerCase()
+                          : ''
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) setPdvFormEmail(e.target.value);
+                      }}
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                    >
+                      <option value="">Elegir de los integrantes del equipo...</option>
+                      {members.map((m) => (
+                        <option key={m.uid} value={(m.email || '').toLowerCase()}>
+                          {m.displayName} {m.email ? `(${m.email})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      value={pdvFormEmail}
+                      onChange={(e) => setPdvFormEmail(e.target.value)}
+                      placeholder="correo.lider@gmail.com"
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Quien ingrese con este correo solo verá esta tienda asignada.
+                  </p>
+                </div>
+              )}
 
               {/* Optional PIN */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
@@ -2886,9 +3216,9 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     <tr key={`${r.codigoPdv}_${idx}`}>
                       <td
                         className="py-2 px-2 font-bold whitespace-nowrap"
-                        style={{color: ALBUM_BRAND_META[r.marca].textHex}}
+                        style={{color: getAlbumBrandMeta(r.marca).textHex}}
                       >
-                        {ALBUM_BRAND_META[r.marca].label}
+                        {getAlbumBrandMeta(r.marca).label}
                       </td>
                       <td className="py-2 px-2 font-mono-tabular">{r.codigoPdv}</td>
                       <td className="py-2 px-2 font-semibold text-slate-900">{r.nombrePdv}</td>

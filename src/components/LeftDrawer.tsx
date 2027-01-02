@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import type {User} from 'firebase/auth';
 import {
+  Briefcase,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -10,23 +11,22 @@ import {
   FileText,
   HelpCircle,
   Images,
+  Layers,
   LayoutDashboard,
   LogOut,
-  Palette,
   Pencil,
   PlusCircle,
-  Ratio,
   ScanLine,
   Settings,
   Share2,
   Smartphone,
   Stamp,
+  Store,
   UserPlus,
   X,
 } from 'lucide-react';
 import type {
-  AspectRatioOption,
-  CameraFilterOption,
+  AppProfileMode,
   CameraSettings,
   Teamspace,
 } from '../types/geocam';
@@ -55,23 +55,17 @@ interface LeftDrawerProps {
   onShareApp: () => void;
   onJoinTeam: (code: string) => Promise<boolean>;
   onOpenSettings: () => void;
+  onOpenTemplates: () => void;
   onOpenTeamspace: () => void;
   onOpenScanner: () => void;
   onOpenPhotoAlbum: () => void;
   onOpenChecklists: () => void;
   onOpenAttendance: () => void;
   onOpenReports: () => void;
+  profileMode?: AppProfileMode;
   unreadChecklistsCount?: number;
   onSignOut: () => void;
 }
-
-const RATIOS: AspectRatioOption[] = ['3:4', '9:16', '1:1', 'full'];
-const FILTERS: Array<{id: CameraFilterOption; label: string}> = [
-  {id: 'none', label: 'Normal'},
-  {id: 'vivid', label: 'Vívido'},
-  {id: 'contrast', label: 'Contraste'},
-  {id: 'document', label: 'Documento'},
-];
 
 export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   open,
@@ -92,12 +86,14 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   onShareApp,
   onJoinTeam,
   onOpenSettings,
+  onOpenTemplates,
   onOpenTeamspace,
   onOpenScanner,
   onOpenPhotoAlbum,
   onOpenChecklists,
   onOpenAttendance,
   onOpenReports,
+  profileMode = 'manager',
   unreadChecklistsCount = 0,
   onSignOut,
 }) => {
@@ -111,20 +107,7 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   if (!open) return null;
 
   const uiTheme = getUiTheme(settings.uiTheme);
-
-  const cycleRatio = () => {
-    const idx = RATIOS.indexOf(settings.aspectRatio);
-    const next = RATIOS[(idx + 1) % RATIOS.length];
-    onUpdateSettings({aspectRatio: next});
-  };
-
-  const cycleFilter = () => {
-    const idx = FILTERS.findIndex((f) => f.id === settings.filter);
-    const next = FILTERS[(idx + 1) % FILTERS.length];
-    onUpdateSettings({filter: next.id});
-  };
-
-  const activeFilterLabel = FILTERS.find((f) => f.id === settings.filter)?.label || 'Normal';
+  const isManagerMode = profileMode === 'manager';
 
   return (
     <div className="fixed inset-0 z-50 flex safe-area-shell">
@@ -172,38 +155,18 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
         </div>
 
         <div className="p-3.5 space-y-4 flex-1">
-          {/* Quick Utility Grid */}
+          {/* Quick Utility Grid — Plantillas moved cleanly into Menu */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 grid grid-cols-3 gap-1.5 shadow-2xs">
-            <button
-              type="button"
-              onClick={cycleRatio}
-              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Ratio className="w-5 h-5 text-slate-800" />
-              <span className="text-[11px] font-semibold text-slate-700">
-                {settings.aspectRatio === 'full' ? 'Full' : settings.aspectRatio}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={cycleFilter}
-              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Palette className="w-5 h-5 text-slate-800" />
-              <span className="text-[11px] font-semibold text-slate-700">{activeFilterLabel}</span>
-            </button>
-
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onOpenSettings();
+                onOpenTemplates();
               }}
               className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
             >
-              <Settings className="w-5 h-5 text-slate-800" />
-              <span className="text-[11px] font-semibold text-slate-700">Ajustes</span>
+              <Layers className="w-5 h-5" style={{color: uiTheme.primary}} />
+              <span className="text-[11px] font-semibold text-slate-700">Plantillas</span>
             </button>
 
             <button
@@ -215,8 +178,36 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
               className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <LayoutDashboard className="w-5 h-5" style={{color: uiTheme.primary}} />
-              <span className="text-[11px] font-semibold" style={{color: uiTheme.textOnLight}}>
-                Galería
+              <span className="text-[11px] font-semibold text-slate-700">Galería</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <Settings className="w-5 h-5" style={{color: uiTheme.primary}} />
+              <span className="text-[11px] font-semibold text-slate-700">Ajustes</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              {isManagerMode ? (
+                <Briefcase className="w-5 h-5" style={{color: uiTheme.primary}} />
+              ) : (
+                <Store className="w-5 h-5" style={{color: uiTheme.primary}} />
+              )}
+              <span className="text-[11px] font-semibold text-slate-700">
+                {isManagerMode ? 'Gerente' : 'Líder'}
               </span>
             </button>
 
@@ -225,7 +216,7 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
               onClick={() => setModalMode('help')}
               className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
             >
-              <HelpCircle className="w-5 h-5 text-slate-800" />
+              <HelpCircle className="w-5 h-5" style={{color: uiTheme.primary}} />
               <span className="text-[11px] font-semibold text-slate-700">Ayuda</span>
             </button>
 
@@ -235,8 +226,8 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 onClose();
                 onShareApp();
               }}
-              style={{backgroundColor: uiTheme.softBg}}
-              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl transition-opacity hover:opacity-90 cursor-pointer"
+              style={{backgroundColor: uiTheme.softBg, borderColor: uiTheme.softBorder}}
+              className="flex flex-col items-center justify-center gap-1.5 py-2.5 rounded-xl border transition-opacity hover:opacity-90 cursor-pointer"
             >
               <Share2 className="w-5 h-5" style={{color: uiTheme.primary}} />
               <span
@@ -248,7 +239,7 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
             </button>
           </div>
 
-          {/* Módulos de Campo: Escáner PDF, Álbum de Fotos, Checklists, Checador, Informes */}
+          {/* Módulos de Campo: Symmetric Tonal Icons Matching Chosen Color Identity */}
           <div>
             <p className="text-[11px] font-bold tracking-wide text-slate-500 px-1 mb-1.5">
               Módulos de Campo
@@ -263,8 +254,12 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
               >
                 <div
-                  className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 shadow-xs"
-                  style={{background: uiTheme.activeBg}}
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: uiTheme.softBg,
+                    borderColor: uiTheme.softBorder,
+                    color: uiTheme.primary,
+                  }}
                 >
                   <ScanLine className="w-4.5 h-4.5" />
                 </div>
@@ -285,13 +280,20 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 }}
                 className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-xl bg-[#C8105E] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: uiTheme.softBg,
+                    borderColor: uiTheme.softBorder,
+                    color: uiTheme.primary,
+                  }}
+                >
                   <Images className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-slate-900 truncate">Álbum de Fotos</p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    Costa Sur · Popsy & Juan Valdez (.pptx)
+                    Popsy · Juan Valdez · Popsy + Kokoriko
                   </p>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
@@ -305,7 +307,14 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 }}
                 className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-xl bg-[#00897B] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: uiTheme.softBg,
+                    borderColor: uiTheme.softBorder,
+                    color: uiTheme.primary,
+                  }}
+                >
                   <ClipboardCheck className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -315,7 +324,10 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                   </p>
                 </div>
                 {unreadChecklistsCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#C8102E] text-white text-[10px] font-extrabold leading-none shrink-0">
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-white text-[10px] font-extrabold leading-none shrink-0"
+                    style={{backgroundColor: uiTheme.primary}}
+                  >
                     {unreadChecklistsCount > 9 ? '9+' : unreadChecklistsCount}
                   </span>
                 )}
@@ -330,7 +342,14 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 }}
                 className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-xl bg-[#C8102E] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: uiTheme.softBg,
+                    borderColor: uiTheme.softBorder,
+                    color: uiTheme.primary,
+                  }}
+                >
                   <Clock className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -342,25 +361,34 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenReports();
-                }}
-                className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <FileText className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 truncate">Informes y Descargas</p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Exportar PDF, Excel, ZIP, KMZ y Collage
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
+              {isManagerMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenReports();
+                  }}
+                  className="w-full min-h-[58px] flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <div
+                    className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: uiTheme.softBg,
+                      borderColor: uiTheme.softBorder,
+                      color: uiTheme.primary,
+                    }}
+                  >
+                    <FileText className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900 truncate">Informes y Descargas</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Exportar PDF, Excel, ZIP, KMZ y Collage
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -476,30 +504,34 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                     </button>
                     {isActive ? (
                       <div className="flex items-center gap-1 shrink-0 ml-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewTeamName(t.name);
-                            setNewTeamCompany(t.companyName || '');
-                            setStatusMsg('');
-                            setModalMode('edit');
-                          }}
-                          title="Editar nombre del equipo"
-                          aria-label="Editar nombre del equipo"
-                          className="p-1.5 rounded-lg text-slate-600 hover:bg-black/5 cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onShareTeamInvite}
-                          title="Compartir enlace e invitación del equipo"
-                          aria-label="Compartir enlace del equipo"
-                          style={{color: uiTheme.primary}}
-                          className="p-1.5 rounded-lg hover:bg-black/5 cursor-pointer"
-                        >
-                          <Share2 className="w-4 h-4" />
-                        </button>
+                        {isManagerMode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewTeamName(t.name);
+                              setNewTeamCompany(t.companyName || '');
+                              setStatusMsg('');
+                              setModalMode('edit');
+                            }}
+                            title="Editar nombre del equipo"
+                            aria-label="Editar nombre del equipo"
+                            className="p-1.5 rounded-lg text-slate-600 hover:bg-black/5 cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {isManagerMode && (
+                          <button
+                            type="button"
+                            onClick={onShareTeamInvite}
+                            title="Compartir enlace e invitación del equipo"
+                            aria-label="Compartir enlace del equipo"
+                            style={{color: uiTheme.primary}}
+                            className="p-1.5 rounded-lg hover:bg-black/5 cursor-pointer"
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
@@ -530,18 +562,20 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 </div>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStatusMsg('');
-                      setModalMode('create');
-                    }}
-                    style={{color: uiTheme.textOnLight}}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    <PlusCircle className="w-4.5 h-4.5" />
-                    <span>Equipo Nuevo</span>
-                  </button>
+                  {isManagerMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusMsg('');
+                        setModalMode('create');
+                      }}
+                      style={{color: uiTheme.textOnLight}}
+                      className="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <PlusCircle className="w-4.5 h-4.5" />
+                      <span>Equipo Nuevo</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

@@ -176,7 +176,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
                 `GeoCam_Asistencia_${todayKey}.xlsx`,
               )
             }
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold cursor-pointer shadow-xs"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>Exportar Excel</span>
@@ -192,13 +192,13 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
                 <span className="text-2xl font-mono-tabular font-bold text-slate-900">
                   {formatDuration(todayMinutes)}
                 </span>
-                <span className="text-xs font-semibold text-blue-700">
+                <span className="text-xs font-semibold gc-text-accent">
                   {lastEvent ? `Último registro: ${EVENT_LABELS[lastEvent]}` : 'Sin fichaje hoy'}
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-slate-600 max-w-xs">
-              <MapPin className="w-4 h-4 text-blue-700 shrink-0" />
+              <MapPin className="w-4 h-4 gc-icon-accent shrink-0" />
               <span className="truncate">{telemetry.address || 'Ubicación GPS en espera...'}</span>
             </div>
           </div>
@@ -208,7 +208,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
               type="button"
               disabled={!canClockIn}
               onClick={() => onStartAttendancePhoto('clock_in', 'Entrada')}
-              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl gc-btn-primary font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all shadow-xs"
             >
               <LogIn className="w-5 h-5" />
               <span>Foto Entrada</span>
@@ -218,7 +218,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
               type="button"
               disabled={!canBreakStart}
               onClick={() => onStartAttendancePhoto('break_start', 'Descanso')}
-              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl gc-btn-soft font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
             >
               <Coffee className="w-5 h-5" />
               <span>Iniciar Descanso</span>
@@ -228,7 +228,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
               type="button"
               disabled={!canBreakEnd}
               onClick={() => onStartAttendancePhoto('break_end', 'Reanudar')}
-              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl gc-btn-soft font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
             >
               <Clock className="w-5 h-5" />
               <span>Fin Descanso</span>
@@ -238,7 +238,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
               type="button"
               disabled={!canClockOut}
               onClick={() => onStartAttendancePhoto('clock_out', 'Salida')}
-              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
             >
               <LogOut className="w-5 h-5" />
               <span>Foto Salida</span>
@@ -265,7 +265,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
                   )}
                   <div className="p-3 space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-700">
+                      <span className="text-xs font-bold gc-text-accent">
                         {EVENT_LABELS[l.eventType]}
                       </span>
                       <span className="text-xs font-mono-tabular font-semibold text-slate-900">
@@ -293,9 +293,9 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 {isTeamAdmin ? (
-                  <Users className="w-4 h-4 text-blue-700" />
+                  <Users className="w-4 h-4 gc-icon-accent" />
                 ) : (
-                  <Lock className="w-4 h-4 text-emerald-600" />
+                  <Lock className="w-4 h-4 gc-icon-accent" />
                 )}
                 <span>
                   {isTeamAdmin
@@ -315,7 +315,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
                 aria-label="Filtrar marcaciones por integrante"
                 value={selectedMemberId}
                 onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-600"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 gc-focus"
               >
                 <option value="all">Todos los integrantes</option>
                 {memberFilterOptions.map((m) => (
@@ -372,7 +372,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
                       <td className="py-2 px-4 font-mono-tabular text-slate-700">
                         {row.lastOutTime}
                       </td>
-                      <td className="py-2 px-4 font-mono-tabular font-bold text-blue-700">
+                      <td className="py-2 px-4 font-mono-tabular font-bold gc-text-accent">
                         {row.duration}
                       </td>
                       <td className="py-2 px-4 font-mono-tabular text-slate-600">{row.latestCode}</td>

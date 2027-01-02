@@ -115,16 +115,59 @@ app.get('/api/maps/geocode', async (req, res) => {
       first?.plus_code?.global_code ||
       '';
 
-    // Scan all results to capture the local postal code in any country (Colombia, Peru, Panama, etc.)
+    // Scan all results to capture complete street nomenclature, neighborhood, city, state, postal code, and premise
     let postalCode = '';
     let premiseName = '';
+    let route = '';
+    let streetNumber = '';
+    let neighborhood = '';
+    let city = '';
+    let state = '';
+    let country = '';
+    let bestFormattedAddress = '';
+
     for (const r of results) {
+      const comps = r.address_components || [];
+      const rRoute = comps.find((c) => c.types.includes('route'))?.long_name || '';
+      const rNum = comps.find((c) => c.types.includes('street_number'))?.long_name || '';
+      if (rRoute && rNum && (!route || !streetNumber)) {
+        route = rRoute;
+        streetNumber = rNum;
+        if (!bestFormattedAddress && r.formatted_address) {
+          bestFormattedAddress = r.formatted_address;
+        }
+      } else if (rRoute && !route) {
+        route = rRoute;
+      }
+      if (!neighborhood) {
+        const nb = comps.find(
+          (c) =>
+            c.types.includes('neighborhood') ||
+            c.types.includes('sublocality_level_1') ||
+            c.types.includes('sublocality'),
+        );
+        if (nb?.long_name) neighborhood = nb.long_name;
+      }
+      if (!city) {
+        const c = comps.find(
+          (comp) => comp.types.includes('locality') || comp.types.includes('administrative_area_level_2'),
+        );
+        if (c?.long_name) city = c.long_name;
+      }
+      if (!state) {
+        const st = comps.find((comp) => comp.types.includes('administrative_area_level_1'));
+        if (st?.long_name) state = st.long_name;
+      }
+      if (!country) {
+        const co = comps.find((comp) => comp.types.includes('country'));
+        if (co?.long_name) country = co.long_name;
+      }
       if (!postalCode) {
-        const pc = r.address_components?.find((c) => c.types.includes('postal_code'));
+        const pc = comps.find((c) => c.types.includes('postal_code'));
         if (pc?.long_name) postalCode = pc.long_name;
       }
       if (!premiseName) {
-        const poi = r.address_components?.find(
+        const poi = comps.find(
           (c) =>
             c.types.includes('point_of_interest') ||
             c.types.includes('establishment') ||
@@ -136,10 +179,45 @@ app.get('/api/maps/geocode', async (req, res) => {
       }
     }
 
-    if (!first?.formatted_address) {
+    // Build complete Colombian/LatAm street nomenclature (e.g. "Carrera 4W #32-18")
+    let streetAddress = '';
+    if (route && streetNumber) {
+      const normalizedNum = streetNumber.replace(/^#\s*/, '').trim();
+      streetAddress = `${route} #${normalizedNum}`;
+    } else {
+      // Fallback: check if any result formatted_address starts with a numbered street (contains # or digit range)
+      const numberedResult = results.find(
+        (r) => r.formatted_address && /#\s*\d|\b\d+\s*-\s*\d+\b/.test(r.formatted_address.split(',')[0] || ''),
+      );
+      if (numberedResult?.formatted_address) {
+        streetAddress = numberedResult.formatted_address.split(',')[0].trim();
+        if (!bestFormattedAddress) bestFormattedAddress = numberedResult.formatted_address;
+      } else {
+        streetAddress = route;
+      }
+    }
+
+    const cleanState = state && state.toLowerCase() !== city.toLowerCase() ? state : '';
+    const assembledParts: string[] = [];
+    if (streetAddress) assembledParts.push(streetAddress);
+    if (neighborhood && neighborhood.toLowerCase() !== city.toLowerCase()) {
+      assembledParts.push(neighborhood);
+    }
+    if (city) assembledParts.push(city);
+    if (cleanState) assembledParts.push(cleanState);
+    if (country) assembledParts.push(country);
+
+    const formattedAddress =
+      assembledParts.length >= 2
+        ? assembledParts.join(', ')
+        : bestFormattedAddress || first?.formatted_address || '';
+
+    if (!formattedAddress) {
       res.json({
         formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        streetAddress: '',
         city: '',
+        state: '',
         country: '',
         postalCode,
         plusCode,
@@ -149,15 +227,12 @@ app.get('/api/maps/geocode', async (req, res) => {
       return;
     }
 
-    const cityComp = first.address_components?.find(
-      (c) => c.types.includes('locality') || c.types.includes('administrative_area_level_2'),
-    );
-    const countryComp = first.address_components?.find((c) => c.types.includes('country'));
-
     res.json({
-      formattedAddress: first.formatted_address,
-      city: cityComp?.long_name || '',
-      country: countryComp?.long_name || '',
+      formattedAddress,
+      streetAddress,
+      city,
+      state: cleanState,
+      country,
       postalCode,
       plusCode,
       premiseName,
@@ -167,7 +242,9 @@ app.get('/api/maps/geocode', async (req, res) => {
     console.error('Geocode proxy error:', err);
     res.json({
       formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      streetAddress: '',
       city: '',
+      state: '',
       country: '',
       postalCode: '',
       plusCode: '',

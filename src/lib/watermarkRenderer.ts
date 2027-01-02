@@ -33,11 +33,19 @@ export interface RenderWatermarkInput {
 export function getCanvasFilterCss(filter: CameraFilterOption): string {
   switch (filter) {
     case 'vivid':
-      return 'saturate(1.32) contrast(1.08)';
+      return 'saturate(1.38) contrast(1.09) brightness(1.02)';
+    case 'warm':
+      return 'sepia(0.24) saturate(1.22) brightness(1.04) contrast(1.04)';
+    case 'cool':
+      return 'hue-rotate(-10deg) saturate(1.12) contrast(1.06) brightness(1.02)';
+    case 'sepia':
+      return 'sepia(0.88) contrast(1.08) brightness(0.98)';
+    case 'bw':
+      return 'grayscale(1) contrast(1.22) brightness(1.02)';
     case 'contrast':
-      return 'contrast(1.25) brightness(1.03)';
+      return 'contrast(1.28) saturate(1.06) brightness(1.02)';
     case 'document':
-      return 'grayscale(1) contrast(1.45) brightness(1.06)';
+      return 'grayscale(1) contrast(1.48) brightness(1.08)';
     default:
       return 'none';
   }

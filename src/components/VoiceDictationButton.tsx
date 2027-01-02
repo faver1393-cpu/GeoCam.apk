@@ -235,7 +235,7 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
             ? 'bg-red-600 border-red-600 text-white animate-pulse'
             : status === 'transcribing'
             ? 'bg-amber-50 border-amber-300 text-amber-800'
-            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700'
+            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
         } ${className}`}
       >
         {status === 'transcribing' ? (

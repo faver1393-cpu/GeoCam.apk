@@ -1,4 +1,9 @@
-import type {CoordFormatOption, NearbyPlaceCandidate, TemplatePresetId} from '../types/geocam';
+import type {
+  AlbumPdvRecord,
+  CoordFormatOption,
+  NearbyPlaceCandidate,
+  TemplatePresetId,
+} from '../types/geocam';
 
 let cachedServerOffsetMs = 0;
 let lastSyncAt = 0;
@@ -182,6 +187,154 @@ export function getClockDriftSeconds(): number {
   return Math.round(cachedServerOffsetMs / 1000);
 }
 
+function hasCompleteStreetNumber(street: string): boolean {
+  if (!street) return false;
+  return /#\s*\d|\bno\.?\s*\d|\bn°\s*\d|\bcon\s+(calle|carrera|cra|cl|avenida|av|diagonal|dg|transversal|tv)\b|\b\d+\s*-\s*\d+\b/i.test(
+    street,
+  );
+}
+
+/**
+ * Enriches a bare road name (e.g. "Carrera 4W") with exact house number or nearest
+ * perpendicular cross-street (e.g. "Carrera 4W #32-18" or "Carrera 4W con Calle 32")
+ * using Photon + OpenStreetMap Overpass so Colombian street nomenclature is always complete.
+ */
+async function enrichColombianStreetNomenclature(
+  lat: number,
+  lng: number,
+  baseRoad: string,
+): Promise<string> {
+  const cleanRoad = baseRoad.trim();
+  if (cleanRoad && hasCompleteStreetNumber(cleanRoad)) return cleanRoad;
+
+  const normalizeRoad = (value: string) =>
+    value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\bcra\.?\b/g, 'carrera')
+      .replace(/\bkr\.?\b/g, 'carrera')
+      .replace(/\bcl\.?\b/g, 'calle')
+      .replace(/\bav\.?\b/g, 'avenida')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const normBase = normalizeRoad(cleanRoad);
+
+  // 1) Try Photon reverse lookup (fast, returns nearby housenumber + street)
+  const photonPromise = (async (): Promise<{street: string; house: string; cross: string} | null> => {
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => ctrl.abort(), 3200);
+    try {
+      const res = await fetch(
+        `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(
+          String(lng),
+        )}&limit=8&radius=0.12`,
+        {headers: {Accept: 'application/json'}, signal: ctrl.signal},
+      );
+      if (!res.ok || !isJsonResponse(res)) return null;
+      const data = (await res.json()) as {
+        features?: Array<{
+          properties?: {street?: string; housenumber?: string; name?: string; osm_key?: string};
+        }>;
+      };
+      let bestStreet = '';
+      let bestHouse = '';
+      let crossStreet = '';
+      for (const feat of data.features || []) {
+        const p = feat.properties || {};
+        const st = (p.street || (p.osm_key === 'highway' ? p.name : '') || '').trim();
+        const hn = (p.housenumber || '').trim();
+        if (st && hn) {
+          if (!normBase || normalizeRoad(st) === normBase) {
+            return {street: st, house: hn, cross: ''};
+          }
+          if (!bestHouse) {
+            bestStreet = st;
+            bestHouse = hn;
+          }
+        }
+        if (st && normBase && normalizeRoad(st) !== normBase && !crossStreet) {
+          if (/^(calle|cl\.?|carrera|cra\.?|kr\.?|avenida|av\.?|diagonal|dg\.?|transversal|tv\.?|autopista)/i.test(st)) {
+            crossStreet = st;
+          }
+        } else if (st && !bestStreet) {
+          bestStreet = st;
+        }
+      }
+      return {street: bestStreet, house: bestHouse, cross: crossStreet};
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(t);
+    }
+  })();
+
+  // 2) Try Overpass nearby highways + addr:housenumber within 65m to catch exact cross-street or house number
+  const overpassPromise = (async (): Promise<{house: string; cross: string} | null> => {
+    const query = `[out:json][timeout:3];(nwr(around:45,${lat},${lng})["addr:housenumber"];way(around:70,${lat},${lng})["highway"]["name"];);out tags 15;`;
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => ctrl.abort(), 2800);
+    try {
+      const res = await fetch(OVERPASS_MIRRORS[0], {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+        body: `data=${encodeURIComponent(query)}`,
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !isJsonResponse(res)) return null;
+      const data = (await res.json()) as {
+        elements?: Array<{tags?: Record<string, string>}>;
+      };
+      let house = '';
+      let cross = '';
+      for (const el of data.elements || []) {
+        const tags = el.tags || {};
+        if (!house && tags['addr:housenumber']) {
+          const elStreet = tags['addr:street'] || '';
+          if (!elStreet || !normBase || normalizeRoad(elStreet) === normBase) {
+            house = tags['addr:housenumber'].trim();
+          }
+        }
+        const hwName = (tags.name || '').trim();
+        if (
+          !cross &&
+          tags.highway &&
+          hwName &&
+          normBase &&
+          normalizeRoad(hwName) !== normBase &&
+          /^(calle|cl\.?|carrera|cra\.?|kr\.?|avenida|av\.?|diagonal|dg\.?|transversal|tv\.?|autopista)/i.test(
+            hwName,
+          )
+        ) {
+          cross = hwName;
+        }
+      }
+      return {house, cross};
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(t);
+    }
+  })();
+
+  const [photonRes, overpassRes] = await Promise.allSettled([photonPromise, overpassPromise]);
+  const ph = photonRes.status === 'fulfilled' ? photonRes.value : null;
+  const ov = overpassRes.status === 'fulfilled' ? overpassRes.value : null;
+
+  const resolvedRoad = cleanRoad || ph?.street || '';
+  const houseNum = (ph?.house || ov?.house || '').replace(/^#\s*/, '').trim();
+  const crossRoad = (ov?.cross || ph?.cross || '').trim();
+
+  if (resolvedRoad && houseNum) {
+    return `${resolvedRoad} #${houseNum}`;
+  }
+  if (resolvedRoad && crossRoad) {
+    return `${resolvedRoad} con ${crossRoad}`;
+  }
+  return resolvedRoad;
+}
+
 async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
   formattedAddress: string;
   streetAddress: string;
@@ -210,8 +363,15 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
     };
     const addr = data.address || {};
     const road = addr.road || addr.pedestrian || addr.footway || addr.path || '';
-    const house = addr.house_number || '';
-    const streetPart = road ? (house ? `${road} #${house}` : road) : '';
+    const house = (addr.house_number || '').replace(/^#\s*/, '').trim();
+    let streetPart = road ? (house ? `${road} #${house}` : road) : '';
+
+    // Enrich bare streets like "Carrera 4W" with exact house number or perpendicular cross-street
+    if (!hasCompleteStreetNumber(streetPart)) {
+      const enriched = await enrichColombianStreetNomenclature(lat, lng, streetPart);
+      if (enriched) streetPart = enriched;
+    }
+
     const neighbourhood = addr.neighbourhood || addr.suburb || addr.quarter || addr.residential || '';
     const city =
       addr.city ||
@@ -387,9 +547,29 @@ export async function reverseGeocodeServer(
       if (data.error?.status === 'RESOURCE_EXHAUSTED') {
         window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
       } else if (data.formattedAddress && !isRawCoordinateString(data.formattedAddress)) {
+        let streetAddress = (data.streetAddress || '').trim();
+        let formattedAddress = data.formattedAddress;
+        // If Google returned a bare road (e.g. "Carrera 4W" without # or cross-street), try quick enrichment
+        if (!hasCompleteStreetNumber(streetAddress || formattedAddress.split(',')[0] || '')) {
+          const baseStreet = streetAddress || formattedAddress.split(',')[0]?.trim() || '';
+          const enriched = await enrichColombianStreetNomenclature(lat, lng, baseStreet);
+          if (enriched && enriched !== baseStreet) {
+            streetAddress = enriched;
+            const segs = formattedAddress
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (segs.length > 0 && segs[0].toLowerCase() === baseStreet.toLowerCase()) {
+              segs[0] = enriched;
+              formattedAddress = segs.join(', ');
+            } else {
+              formattedAddress = `${enriched}, ${formattedAddress}`;
+            }
+          }
+        }
         return {
-          formattedAddress: data.formattedAddress,
-          streetAddress: data.streetAddress || '',
+          formattedAddress,
+          streetAddress,
           city: data.city || '',
           state: data.state || '',
           country: data.country || '',
@@ -421,13 +601,24 @@ const OVERPASS_MIRRORS = [
 ];
 
 function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: boolean} {
-  const isBrand = /juan valdez|popsy|cookie\s*jaar|kokoriko/i.test(name);
+  const isBrand = /juan valdez|popsy|kokoriko/i.test(name);
   const isMall =
     /mall|department_store|shopping/i.test(typeHint) ||
     /centro comercial|c\.?\s*c\.?\s+|mall|plaza comercial|unicentro|andino|alamedas|buenavista|viva\s+|gran estación|titán|salitre|santafé|multiplaza|parque la colina|fontanar/i.test(
       name,
     );
   return {isBrand, isMall};
+}
+
+/**
+ * Normalizes any standalone Kokoriko POI into the combined "Popsy + Kokoriko" business unit.
+ */
+function normalizeBusinessUnitPlaceName(rawName: string): string {
+  const clean = rawName.trim();
+  if (/kokoriko/i.test(clean) && !/popsy/i.test(clean)) {
+    return clean.replace(/kokoriko/i, 'Popsy + Kokoriko');
+  }
+  return clean;
 }
 
 type RankedNearbyPlace = NearbyPlaceCandidate & {distanceM: number; isBrand: boolean};
@@ -710,15 +901,15 @@ export async function fetchNearbyPdvServer(
     const topRanked = deduped.slice(0, 15);
     const nearbyPlaces: NearbyPlaceCandidate[] = topRanked.map(
       ({name, subtitle, isMall, isBrand, distanceM}) => ({
-        name,
+        name: normalizeBusinessUnitPlaceName(name),
         subtitle,
         isMall,
         isBrand,
         distanceM,
       }),
     );
-    const brandMatch = topRanked.find((p) => p.isBrand && p.distanceM <= 180);
-    const mallMatch = topRanked.find((p) => p.isMall && p.distanceM <= 260);
+    const brandMatch = nearbyPlaces.find((p) => p.isBrand && (p.distanceM ?? 999) <= 180);
+    const mallMatch = nearbyPlaces.find((p) => p.isMall && (p.distanceM ?? 999) <= 260);
     const detectedMallName = mallMatch?.name || '';
     const detectedPlaceName = brandMatch?.name || detectedMallName || nearbyPlaces[0]?.name || '';
 
@@ -733,6 +924,106 @@ export async function fetchNearbyPdvServer(
 }
 
 /**
+ * Matches and ranks registered Album PDVs (leader/admin stores) against live GPS,
+ * city, and street address so the camera ALWAYS prioritizes and auto-selects the
+ * closest registered Point of Sale.
+ */
+export function matchRegisteredPdvsToLocation(
+  pdvs: AlbumPdvRecord[],
+  lat: number | null,
+  lng: number | null,
+  city?: string,
+  address?: string,
+): NearbyPlaceCandidate[] {
+  if (!Array.isArray(pdvs) || pdvs.length === 0) return [];
+  const norm = (s: string) =>
+    (s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+  const normCity = norm(city || '');
+  const normAddr = norm(address || '');
+
+  const brandLabelFor = (marca: AlbumPdvRecord['marca']): string => {
+    if (marca === 'JUAN_VALDEZ') return 'Juan Valdez';
+    if (marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR') return 'Popsy + Kokoriko';
+    return 'Popsy';
+  };
+
+  type ScoredPdv = {
+    candidate: NearbyPlaceCandidate;
+    hasCoords: boolean;
+    distanceM: number;
+    textScore: number;
+  };
+
+  const scored: ScoredPdv[] = [];
+  for (const pdv of pdvs) {
+    if (pdv.active === false) continue;
+    const hasCoords =
+      typeof lat === 'number' &&
+      typeof lng === 'number' &&
+      typeof pdv.lat === 'number' &&
+      typeof pdv.lng === 'number' &&
+      Number.isFinite(pdv.lat) &&
+      Number.isFinite(pdv.lng);
+
+    const distanceM = hasCoords
+      ? Math.round(haversineDistanceMeters(lat!, lng!, pdv.lat!, pdv.lng!))
+      : Number.POSITIVE_INFINITY;
+
+    let textScore = 0;
+    const pdvCity = norm(pdv.ciudad);
+    const pdvName = norm(pdv.nombrePdv);
+    const pdvKeywords = norm(pdv.palabrasClaveOcr || '');
+    if (normCity && pdvCity && (normCity.includes(pdvCity) || pdvCity.includes(normCity))) {
+      textScore += 40;
+    }
+    if (normAddr) {
+      const tokens = `${pdvName} ${pdvKeywords}`
+        .split(/[\s,]+/)
+        .filter((t) => t.length >= 4 && !['popsy', 'juan', 'valdez', 'kokoriko', 'centro', 'comercial'].includes(t));
+      for (const tok of tokens) {
+        if (normAddr.includes(tok)) textScore += 25;
+      }
+    }
+
+    const brandLabel = brandLabelFor(pdv.marca);
+    const subtitleParts = [brandLabel, pdv.ciudad, pdv.codigoPdv].filter(Boolean);
+
+    scored.push({
+      hasCoords,
+      distanceM,
+      textScore,
+      candidate: {
+        name: pdv.nombrePdv,
+        subtitle: subtitleParts.join(' · '),
+        isMall: false,
+        isBrand: true,
+        isRegistered: true,
+        brandLabel,
+        distanceM: hasCoords ? distanceM : undefined,
+      },
+    });
+  }
+
+  scored.sort((a, b) => {
+    // 1) GPS-pinned registered PDVs sorted strictly by closest meters first
+    if (a.hasCoords && b.hasCoords) return a.distanceM - b.distanceM;
+    if (a.hasCoords && a.distanceM <= 25_000) return -1;
+    if (b.hasCoords && b.distanceM <= 25_000) return 1;
+    // 2) Same city / address keyword match
+    if (a.textScore !== b.textScore) return b.textScore - a.textScore;
+    // 3) Alphabetical fallback
+    return a.candidate.name.localeCompare(b.candidate.name, 'es');
+  });
+
+  return scored.map((s) => s.candidate);
+}
+
+/**
  * Formats an intuitive Point of Sale (PDV) name from GPS-detected store/mall + active template brand.
  * Example: Inside "Centro Comercial Unicentro" with Popsy template -> "Popsy Unicentro".
  */
@@ -741,7 +1032,7 @@ export function resolveSmartPdvName(
   detectedPlaceName?: string,
   detectedMallName?: string,
 ): string {
-  const cleanPlace = (detectedPlaceName || '').trim();
+  const cleanPlace = normalizeBusinessUnitPlaceName(detectedPlaceName || '');
   const rawMall = (detectedMallName || '').trim();
   const shortMall = rawMall
     .replace(/^centro comercial\s+/i, '')
@@ -760,8 +1051,8 @@ export function resolveSmartPdvName(
     return cleanPlace;
   }
   if (templateId === 'popsy_cookie_jaar') {
-    if (/popsy|cookie\s*jaar/i.test(cleanPlace)) return cleanPlace;
-    if (shortMall) return `Popsy + Cookie Jaar ${shortMall}`;
+    if (/popsy\s*\+\s*kokoriko/i.test(cleanPlace)) return cleanPlace;
+    if (shortMall) return `Popsy + Kokoriko ${shortMall}`;
     return cleanPlace;
   }
   return cleanPlace || rawMall;

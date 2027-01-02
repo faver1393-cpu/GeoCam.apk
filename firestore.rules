@@ -264,7 +264,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'teamId', 'codigoPdv', 'nombrePdv', 'marca', 'ciudad', 'tieneParque', 'hasPin', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'id', 'teamId', 'codigoPdv', 'nombrePdv', 'marca', 'ciudad',
-          'direccionOficial', 'codigoPostal', 'tieneParque', 'palabrasClaveOcr',
+          'direccionOficial', 'codigoPostal', 'lat', 'lng', 'tieneParque', 'palabrasClaveOcr',
           'assignedUserId', 'assignedEmail', 'assignedName', 'pinHash', 'hasPin',
           'active', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -272,10 +272,12 @@ service cloud.firestore {
         data.teamId == teamId &&
         data.codigoPdv is string && data.codigoPdv.size() >= 1 && data.codigoPdv.size() <= 40 &&
         data.nombrePdv is string && data.nombrePdv.size() >= 1 && data.nombrePdv.size() <= 140 &&
-        data.marca in ['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] &&
+        data.marca in ['POPSY', 'JUAN_VALDEZ', 'POPSY_KOKORIKO', 'COOKIE_JAAR'] &&
         data.ciudad is string && data.ciudad.size() <= 80 &&
         isOptString(data, 'direccionOficial', 240) &&
         isOptString(data, 'codigoPostal', 24) &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
         data.tieneParque is bool &&
         isOptString(data, 'palabrasClaveOcr', 300) &&
         isOptString(data, 'assignedUserId', 128) &&
@@ -304,7 +306,7 @@ service cloud.firestore {
         isValidId(data.pdvId) &&
         data.codigoPdv is string && data.codigoPdv.size() >= 1 && data.codigoPdv.size() <= 40 &&
         data.nombrePdv is string && data.nombrePdv.size() >= 1 && data.nombrePdv.size() <= 140 &&
-        data.marca in ['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] &&
+        data.marca in ['POPSY', 'JUAN_VALDEZ', 'POPSY_KOKORIKO', 'COOKIE_JAAR'] &&
         isValidPeriodo(data.periodo) &&
         data.ranura is string && data.ranura.size() >= 1 && data.ranura.size() <= 120 &&
         data.estado in ['PENDIENTE', 'APROBADA', 'DEVUELTA', 'NO_APLICA'] &&

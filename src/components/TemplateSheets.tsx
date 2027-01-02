@@ -172,7 +172,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               updateBc({enabled: true});
               onChangeMode('editor');
             }}
-            className="px-4 py-1.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg gc-btn-primary text-sm font-semibold cursor-pointer shadow-xs"
           >
             Hecho
           </button>
@@ -221,7 +221,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showAvatar}
                   onChange={(e) => updateBc({showAvatar: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Foto / Avatar</span>
               </label>
@@ -241,7 +241,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showTitle}
                   onChange={(e) => updateBc({showTitle: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Cargo / Título</span>
               </label>
@@ -250,7 +250,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 value={bc.title}
                 onValueChange={(val) => updateBc({title: val})}
                 placeholder="Ej. GD Distrito Montería"
-                className="text-right text-sm text-slate-700 bg-transparent focus:outline-none border-b border-transparent focus:border-blue-600 min-w-0 flex-1"
+                className="text-right text-sm text-slate-700 bg-transparent border-b border-transparent gc-focus min-w-0 flex-1"
               />
             </div>
 
@@ -260,7 +260,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showSubtitle}
                   onChange={(e) => updateBc({showSubtitle: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Nombre completo</span>
               </label>
@@ -269,7 +269,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 value={bc.subtitle}
                 onValueChange={(val) => updateBc({subtitle: val})}
                 placeholder="Ej. María Fernanda López"
-                className="text-right text-sm text-slate-700 bg-transparent focus:outline-none border-b border-transparent focus:border-blue-600 min-w-0 flex-1"
+                className="text-right text-sm text-slate-700 bg-transparent border-b border-transparent gc-focus min-w-0 flex-1"
               />
             </div>
 
@@ -279,7 +279,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showPhone !== false}
                   onChange={(e) => updateBc({showPhone: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Teléfono corporativo</span>
               </label>
@@ -288,7 +288,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 value={bc.phone || ''}
                 onValueChange={(val) => updateBc({phone: val, showPhone: true})}
                 placeholder="+57 310 555 1234"
-                className="text-right text-sm font-mono-tabular text-slate-700 bg-transparent focus:outline-none border-b border-transparent focus:border-blue-600 min-w-0 flex-1"
+                className="text-right text-sm font-mono-tabular text-slate-700 bg-transparent border-b border-transparent gc-focus min-w-0 flex-1"
               />
             </div>
 
@@ -298,7 +298,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showEmail !== false}
                   onChange={(e) => updateBc({showEmail: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Correo corporativo</span>
               </label>
@@ -307,7 +307,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 value={bc.email || ''}
                 onValueChange={(val) => updateBc({email: val, showEmail: true})}
                 placeholder="correo@comercialallan.com"
-                className="text-right text-sm text-slate-700 bg-transparent focus:outline-none border-b border-transparent focus:border-blue-600 min-w-0 flex-1"
+                className="text-right text-sm text-slate-700 bg-transparent border-b border-transparent gc-focus min-w-0 flex-1"
               />
             </div>
 
@@ -317,7 +317,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={bc.showLogo}
                   onChange={(e) => updateBc({showLogo: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <div>
                   <span className="text-sm font-medium text-slate-800 block">Logo de marca</span>
@@ -564,7 +564,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
             {/* Unlimited Editable Custom Key-Value Fields */}
             <div className="py-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-blue-700 uppercase tracking-wider">
+                <span className="text-xs font-bold gc-text-accent uppercase tracking-wider">
                   Campos personalizados ({(template.customFields || []).length})
                 </span>
               </div>
@@ -581,7 +581,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                         ),
                       })
                     }
-                    className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                    className="w-4 h-4 gc-check shrink-0 cursor-pointer"
                   />
                   <AndroidSafeInput
                     type="text"
@@ -594,7 +594,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       })
                     }
                     placeholder="Etiqueta"
-                    className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700"
+                    className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700 gc-focus"
                   />
                   <AndroidSafeInput
                     type="text"
@@ -607,7 +607,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       })
                     }
                     placeholder="Valor"
-                    className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-900"
+                    className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-900 gc-focus"
                   />
                   <button
                     type="button"
@@ -644,7 +644,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 <button
                   type="button"
                   onClick={addCustomField}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg gc-btn-soft text-xs font-bold shrink-0 cursor-pointer"
                 >
                   + Añadir
                 </button>
@@ -658,14 +658,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showLogo}
                   onChange={(e) => update({showLogo: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Logo</span>
               </label>
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                className="text-xs font-semibold gc-text-accent hover:underline cursor-pointer"
               >
                 {template.logoDataUrl ? 'Cambiar logo' : '+ Subir imagen'}
               </button>
@@ -678,7 +678,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showCompany}
                   onChange={(e) => update({showCompany: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Empresa</span>
               </label>
@@ -698,7 +698,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showPersonName}
                   onChange={(e) => update({showPersonName: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Nombre</span>
               </label>
@@ -720,14 +720,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   onChange={(e) =>
                     update({businessCard: {...template.businessCard, enabled: e.target.checked}})
                   }
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Tarjeta de Visita</span>
               </label>
               <button
                 type="button"
                 onClick={() => onChangeMode('business_card')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold gc-text-accent cursor-pointer"
               >
                 <span>Configurar</span>
                 <ChevronRight className="w-4 h-4" />
@@ -741,7 +741,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showStylizedNote}
                   onChange={(e) => update({showStylizedNote: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Nota Estilizada</span>
               </label>
@@ -762,14 +762,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   checked={true}
                   disabled
                   readOnly
-                  className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed shrink-0"
+                  className="w-5 h-5 gc-check opacity-85 cursor-not-allowed shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-medium text-slate-800 truncate">
                       Hora: {nowParts.dateStr} {nowParts.timeStr}
                     </span>
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded gc-surface-soft text-[10px] font-bold shrink-0">
                       <Lock className="w-2.5 h-2.5" />
                       Obligatorio
                     </span>
@@ -779,7 +779,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               <button
                 type="button"
                 onClick={() => update({timeFormat24h: !template.timeFormat24h})}
-                className="text-xs font-mono-tabular font-semibold text-blue-700 shrink-0 cursor-pointer"
+                className="text-xs font-mono-tabular font-semibold gc-text-accent shrink-0 cursor-pointer"
               >
                 {template.timeFormat24h ? '24h' : '12h'}
               </button>
@@ -793,14 +793,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   checked={true}
                   disabled
                   readOnly
-                  className="w-5 h-5 accent-emerald-600 opacity-85 shrink-0 cursor-not-allowed"
+                  className="w-5 h-5 gc-check opacity-85 shrink-0 cursor-not-allowed"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-medium text-slate-800 truncate">
                       Ubicación, Dirección y CP
                     </span>
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded gc-surface-soft text-[10px] font-bold shrink-0">
                       <Lock className="w-2.5 h-2.5" />
                       Obligatorio
                     </span>
@@ -820,7 +820,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showCoordinates}
                   onChange={(e) => update({showCoordinates: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Coordenadas (Lat/Long)</span>
               </label>
@@ -829,7 +829,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 onClick={() =>
                   update({coordFormat: template.coordFormat === 'decimal' ? 'dms' : 'decimal'})
                 }
-                className="text-xs font-mono-tabular font-semibold text-blue-700 cursor-pointer"
+                className="text-xs font-mono-tabular font-semibold gc-text-accent cursor-pointer"
               >
                 {template.coordFormat === 'decimal' ? 'Decimal' : 'DMS'}
               </button>
@@ -843,10 +843,10 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   checked={true}
                   disabled
                   readOnly
-                  className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed"
+                  className="w-5 h-5 gc-check opacity-85 cursor-not-allowed"
                 />
                 <span className="text-sm font-medium text-slate-800">Estado del Clima</span>
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded gc-surface-soft text-[10px] font-bold">
                   <Lock className="w-2.5 h-2.5" />
                   Obligatorio
                 </span>
@@ -861,7 +861,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showMiniMap}
                   onChange={(e) => update({showMiniMap: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Mini-Mapa en foto</span>
               </span>
@@ -874,7 +874,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showAltitude}
                   onChange={(e) => update({showAltitude: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Altitud</span>
               </span>
@@ -890,7 +890,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showCompass}
                   onChange={(e) => update({showCompass: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Brújula y Azimut</span>
               </span>
@@ -904,7 +904,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showTags}
                   onChange={(e) => update({showTags: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Etiquetas</span>
               </label>
@@ -936,12 +936,12 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                     checked={true}
                     disabled
                     readOnly
-                    className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed shrink-0"
+                    className="w-5 h-5 gc-check opacity-85 cursor-not-allowed shrink-0"
                   />
                   <span className="text-sm font-medium text-slate-800 truncate">
                     Código de verificación
                   </span>
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded gc-surface-soft text-[10px] font-bold shrink-0">
                     <Lock className="w-2.5 h-2.5" />
                     Obligatorio
                   </span>
@@ -965,7 +965,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                         onClick={() => update({photoCodePosition: posOpt.id})}
                         className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
                           active
-                            ? 'bg-blue-700 text-white'
+                            ? 'gc-btn-primary'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         }`}
                       >
@@ -984,7 +984,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.showNote}
                   onChange={(e) => update({showNote: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  className="w-5 h-5 gc-check cursor-pointer"
                 />
                 <span className="text-sm font-medium text-slate-800">Nota</span>
               </label>
@@ -1019,7 +1019,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                         title={c.name}
                         onClick={() => update({accentColor: c.hex, secondaryAccentColor: ''})}
                         className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
-                          active ? 'border-slate-900 scale-110 ring-2 ring-blue-500/40' : 'border-slate-300'
+                          active ? 'border-slate-900 scale-110 shadow-sm' : 'border-slate-300'
                         }`}
                         style={{backgroundColor: c.hex}}
                         aria-label={c.name}
@@ -1049,7 +1049,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                         }
                         className={`w-8 h-8 rounded-full border-2 cursor-pointer transition-transform ${
                           active
-                            ? 'border-slate-900 scale-110 ring-2 ring-blue-500/40'
+                            ? 'border-slate-900 scale-110 shadow-sm'
                             : 'border-slate-300 hover:scale-105'
                         }`}
                         style={{
@@ -1106,7 +1106,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                           photoCodePosition: 'right',
                         })
                       }
-                      className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold gc-text-accent hover:underline cursor-pointer"
                     >
                       Restablecer
                     </button>
@@ -1132,7 +1132,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                             disabled={idx === 0}
                             onClick={() => moveSection(idx, -1)}
                             aria-label={`Subir ${SECTION_LABELS[key]}`}
-                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -1141,7 +1141,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                             disabled={idx === currentOrder.length - 1}
                             onClick={() => moveSection(idx, 1)}
                             aria-label={`Bajar ${SECTION_LABELS[key]}`}
-                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -1166,7 +1166,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                           onClick={() => update({photoCodePosition: posOpt.id})}
                           className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
                             (template.photoCodePosition || 'right') === posOpt.id
-                              ? 'bg-blue-700 text-white'
+                              ? 'gc-btn-primary'
                               : 'bg-white border border-slate-200 text-slate-700'
                           }`}
                         >
@@ -1199,7 +1199,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       onClick={() => update({bgStyle: o.id})}
                       className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
                         template.bgStyle === o.id
-                          ? 'bg-blue-700 text-white'
+                          ? 'gc-btn-primary'
                           : 'bg-white border border-slate-200 text-slate-700'
                       }`}
                     >
@@ -1213,7 +1213,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-600">Traslucidez / Opacidad</span>
-                  <span className="font-mono-tabular font-bold text-blue-700">
+                  <span className="font-mono-tabular font-bold gc-text-accent">
                     {Math.round((template.opacity ?? 0.74) * 100)}%
                   </span>
                 </div>
@@ -1224,7 +1224,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   step={2}
                   value={Math.round((template.opacity ?? 0.74) * 100)}
                   onChange={(e) => update({opacity: Number(e.target.value) / 100})}
-                  className="w-full accent-blue-700 cursor-pointer"
+                  className="w-full gc-check cursor-pointer"
                 />
               </div>
 
@@ -1245,7 +1245,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       onClick={() => update({compactScale: s.id})}
                       className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                         (template.compactScale || 'sm') === s.id
-                          ? 'bg-blue-700 text-white'
+                          ? 'gc-btn-primary'
                           : 'bg-white border border-slate-200 text-slate-700'
                       }`}
                     >
@@ -1269,7 +1269,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   type="checkbox"
                   checked={template.adaptiveSync !== false}
                   onChange={(e) => update({adaptiveSync: e.target.checked})}
-                  className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
+                  className="w-4 h-4 gc-check cursor-pointer shrink-0"
                 />
               </label>
 
@@ -1290,7 +1290,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       onClick={() => update({position: p.id})}
                       className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
                         template.position === p.id
-                          ? 'bg-blue-700 text-white'
+                          ? 'gc-btn-primary'
                           : 'bg-white border border-slate-200 text-slate-700'
                       }`}
                     >
@@ -1316,7 +1316,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       onClick={() => update({fontScale: s.id})}
                       className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                         template.fontScale === s.id
-                          ? 'bg-blue-700 text-white'
+                          ? 'gc-btn-primary'
                           : 'bg-white border border-slate-200 text-slate-700'
                       }`}
                     >
@@ -1329,14 +1329,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
           )}
 
           {editorTray === 'save_as' && (
-            <div className="px-5 py-3 border-t border-slate-100 bg-blue-50/70 flex items-center gap-2">
+            <div className="px-5 py-3 border-t border-slate-100 gc-surface-soft flex items-center gap-2">
               <AndroidSafeInput
                 type="text"
                 value={saveAsName}
                 debounceMs={0}
                 onValueChange={(val) => setSaveAsName(val)}
                 placeholder="Nombre para Mis Plantillas (ej. Obra Norte)"
-                className="flex-1 rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-blue-600"
+                className="flex-1 rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs gc-focus"
               />
               <button
                 type="button"
@@ -1346,7 +1346,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                   setSaveAsName('');
                   setEditorTray('none');
                 }}
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-blue-700 text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg gc-btn-primary text-xs font-bold disabled:opacity-45 cursor-pointer shadow-xs"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Guardar</span>
@@ -1361,7 +1361,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               onClick={() => setEditorTray((t) => (t === 'color' ? 'none' : 'color'))}
               className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'color'
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  ? 'gc-btn-soft'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
@@ -1374,7 +1374,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               onClick={() => setEditorTray((t) => (t === 'order' ? 'none' : 'order'))}
               className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'order'
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  ? 'gc-btn-soft'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
@@ -1387,7 +1387,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               onClick={() => setEditorTray((t) => (t === 'layout' ? 'none' : 'layout'))}
               className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'layout'
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  ? 'gc-btn-soft'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
@@ -1403,7 +1403,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               }}
               className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'save_as'
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  ? 'gc-btn-soft'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
@@ -1417,7 +1417,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 setEditorTray('none');
                 onChangeMode('closed');
               }}
-              className="flex-1 py-2.5 rounded-xl bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 cursor-pointer"
+              className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold cursor-pointer shadow-xs"
             >
               Hecho
             </button>
@@ -1697,7 +1697,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
             title="Sin marca de agua"
             className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer ${
               template.id === 'none'
-                ? 'bg-blue-50 text-blue-700'
+                ? 'gc-btn-soft'
                 : 'text-slate-500 hover:bg-slate-100'
             }`}
           >
@@ -1727,7 +1727,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar plantilla (Juan Valdez, Popsy, Cookie Jaar, obra, mapa...)"
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-600"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs gc-focus"
             />
           </div>
 
@@ -1739,7 +1739,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 onClick={() => setActiveCategory(cat.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   activeCategory === cat.id
-                    ? 'bg-blue-700 text-white'
+                    ? 'gc-btn-primary shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -1752,12 +1752,12 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
           </div>
         </div>
 
-        {/* Grid of Saved Custom Templates + 14 Preloaded Presets */}
+        {/* Grid of Saved Custom Templates + 17 Preloaded Presets */}
         <div className="p-4 overflow-y-auto space-y-4">
           {/* Saved Custom Templates Section */}
           {visibleSaved.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
+              <h3 className="text-[11px] font-bold gc-text-accent uppercase tracking-wider">
                 Mis Plantillas Guardadas
               </h3>
               <div className="grid grid-cols-2 gap-3">
@@ -1770,7 +1770,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                       key={saved.customTemplateId}
                       onClick={() => onChangeTemplate({...saved})}
                       className={`rounded-2xl overflow-hidden border-2 transition-colors cursor-pointer ${
-                        selected ? 'border-blue-600' : 'border-slate-200 hover:border-slate-300'
+                        selected ? 'gc-border-accent' : 'border-slate-200 hover:border-slate-300'
                       }`}
                     >
                       <div className="h-28 bg-slate-800 p-2.5 flex flex-col justify-between text-white relative">
@@ -1786,7 +1786,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                                 e.stopPropagation();
                                 onChangeMode('editor');
                               }}
-                              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg gc-btn-primary text-xs font-semibold cursor-pointer"
                             >
                               Editar
                             </button>
@@ -1880,7 +1880,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                         })
                       }
                       className={`rounded-2xl overflow-hidden border-2 transition-colors cursor-pointer ${
-                        selected ? 'border-blue-600' : 'border-slate-200 hover:border-slate-300'
+                        selected ? 'gc-border-accent' : 'border-slate-200 hover:border-slate-300'
                       }`}
                     >
                       <div className="h-28 bg-slate-700 p-2.5 flex flex-col justify-between text-white relative">
@@ -1897,7 +1897,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                                 e.stopPropagation();
                                 onShareTemplate();
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg bg-white/95 text-slate-900 text-xs font-semibold hover:bg-white cursor-pointer"
                             >
                               Compartir
                             </button>
@@ -1907,7 +1907,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                                 e.stopPropagation();
                                 onChangeMode('editor');
                               }}
-                              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg gc-btn-primary text-xs font-semibold cursor-pointer"
                             >
                               Editar
                             </button>

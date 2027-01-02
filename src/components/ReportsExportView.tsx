@@ -171,12 +171,12 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
             value={reportTitle}
             onChange={(e) => setReportTitle(e.target.value)}
             placeholder="Título del informe..."
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-800 w-44 sm:w-56"
+            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-800 w-44 sm:w-56 gc-focus"
           />
           <button
             type="button"
             onClick={toggleSelectAll}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer"
+            className="px-3 py-2 rounded-xl gc-btn-soft text-xs font-semibold cursor-pointer"
           >
             {selectedIds.length === captures.length && captures.length > 0
               ? 'Deseleccionar'
@@ -188,7 +188,7 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
       {/* Main Scrollable Selection Grid */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
         <div className="max-w-5xl mx-auto space-y-5">
-          {/* "Añadir desde álbum" bar (Screenshot 13) */}
+          {/* "Añadir desde álbum" bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <input
               ref={albumInputRef}
@@ -215,9 +215,9 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
               <button
                 type="button"
                 onClick={() => albumInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-blue-500 text-xs font-semibold text-slate-800 shadow-2xs cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl gc-btn-soft text-xs font-semibold shadow-2xs cursor-pointer"
               >
-                <ImagePlus className="w-4 h-4 text-blue-700" />
+                <ImagePlus className="w-4 h-4 gc-icon-accent" />
                 <span>Añadir desde álbum</span>
               </button>
             )}
@@ -241,7 +241,7 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
                         key={cap.id}
                         onClick={() => toggleSelect(cap.id)}
                         className={`relative aspect-[3/4] rounded-xl overflow-hidden border-2 cursor-pointer transition-all ${
-                          checked ? 'border-blue-600 ring-2 ring-blue-600/20' : 'border-transparent'
+                          checked ? 'gc-border-accent shadow-sm' : 'border-transparent'
                         }`}
                       >
                         {cap.thumbnailDataUrl ? (
@@ -256,7 +256,7 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
                         <div
                           className={`absolute top-2 right-2 w-6 h-6 rounded-full border-2 flex items-center justify-center ${
                             checked
-                              ? 'bg-blue-600 border-blue-600 text-white'
+                              ? 'gc-bg-accent gc-border-accent text-white'
                               : 'bg-black/40 border-white/80 text-transparent'
                           }`}
                         >
@@ -277,19 +277,19 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
         </div>
       </div>
 
-      {/* 8-Action Bottom Export Bar (Faithful to Screenshot 13) */}
+      {/* 8-Action Symmetric Bottom Export Bar */}
       <footer className="bg-white border-t border-slate-200 px-3 py-3 shrink-0">
         <div className="max-w-4xl mx-auto grid grid-cols-4 sm:grid-cols-8 gap-2">
           {(
             [
-              {id: 'share', label: 'Compartir', icon: Share2, tone: 'text-emerald-700'},
-              {id: 'pdf', label: 'PDF', icon: FileText, tone: 'text-red-600'},
-              {id: 'excel', label: 'Excel', icon: FileSpreadsheet, tone: 'text-emerald-600'},
-              {id: 'collage', label: 'Collage', icon: LayoutGrid, tone: 'text-amber-600'},
-              {id: 'zip', label: 'ZIP', icon: FileArchive, tone: 'text-slate-700'},
-              {id: 'kmz', label: 'KMZ', icon: Globe, tone: 'text-blue-700'},
-              {id: 'link', label: 'Enlace', icon: Link2, tone: 'text-indigo-700'},
-              {id: 'drive', label: 'Drive', icon: CloudUpload, tone: 'text-blue-600'},
+              {id: 'share', label: 'Compartir', icon: Share2},
+              {id: 'pdf', label: 'PDF', icon: FileText},
+              {id: 'excel', label: 'Excel', icon: FileSpreadsheet},
+              {id: 'collage', label: 'Collage', icon: LayoutGrid},
+              {id: 'zip', label: 'ZIP', icon: FileArchive},
+              {id: 'kmz', label: 'KMZ', icon: Globe},
+              {id: 'link', label: 'Enlace', icon: Link2},
+              {id: 'drive', label: 'Drive', icon: CloudUpload},
             ] as const
           ).map((action) => {
             const Icon = action.icon;
@@ -300,9 +300,11 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
                 type="button"
                 disabled={busyAction !== ''}
                 onClick={() => runExport(action.id)}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl hover:bg-slate-100 transition-colors disabled:opacity-50 cursor-pointer"
+                className="flex flex-col items-center justify-center gap-1.5 py-1.5 px-1 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                <Icon className={`w-5 h-5 ${action.tone}`} />
+                <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center">
+                  <Icon className="w-4 h-4" />
+                </span>
                 <span className="text-[11px] font-semibold text-slate-700">
                   {isBusy ? '...' : action.label}
                 </span>

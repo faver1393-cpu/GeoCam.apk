@@ -1,17 +1,18 @@
-export const CURRENT_APP_VERSION = '2.6.10';
-export const CURRENT_BUILD_ID = '20270101.07';
+export const CURRENT_APP_VERSION = '2.6.12';
+export const CURRENT_BUILD_ID = '20270101.09';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Precarga automática de las 12 tiendas Costa Sur para el administrador, plantilla Excel real descargable (.xlsx) lista para llenar 15+ tiendas, exportación de tus tiendas actuales a Excel, guardado de plantilla en Google Drive y actualización inteligente sin duplicados al volver a subir Excel.';
+  'Selector obligatorio de perfil al iniciar (Líder de Punto o Gerente), cámara más limpia con filtros en vivo y relación de aspecto, nomenclatura colombiana completa, selector moderno de lugares cercanos conectado a tus tiendas registradas y nuevo módulo Generar Plantillas en el Álbum de Fotos (Popsy, Juan Valdez y Popsy + Kokoriko).';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se agregó: precarga automática de las 12 tiendas base Costa Sur (Popsy, Juan Valdez y Cookie Jaar) para el administrador al abrir el Álbum de Fotos.',
-  'Se agregó: archivo real descargable Plantilla_Tiendas_GeoCam.xlsx (hoja Tiendas + hoja Instrucciones) con botón visible siempre, exportación de tus tiendas actuales a .xlsx y opción de guardar la plantilla directo en Google Drive.',
-  'Se mejoró: al editar el Excel con los correos de los líderes y volverlo a subir, GeoCam actualiza las tiendas existentes por código sin crear duplicados.',
+  'Se agregó: selección de perfil al iniciar (Líder de Punto / Usuario o Gerente / Administrador) para mantener la interfaz limpia según el rol.',
+  'Se mejoró: cámara sin código de foto visible en pantalla (se estampa en la foto guardada), botón rápido de relación de aspecto (Full, 3:4, 9:16, 1:1), capas de filtro fotográfico en vivo y Plantillas en el menú lateral.',
+  'Se mejoró: nomenclatura vial completa, selector desplegable moderno de lugares cercanos con coordenadas ocultables y detección automática del punto de venta registrado más cercano.',
+  'Se reorganizó: Álbum de Fotos con enfoque principal en tiendas e instrucciones de toma, unidades de negocio Popsy, Juan Valdez y Popsy + Kokoriko, y nuevo módulo Generar Plantillas con instrucciones al final.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

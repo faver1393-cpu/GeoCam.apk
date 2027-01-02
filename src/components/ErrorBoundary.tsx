@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<{children: React.ReactNode}, 
                 this.setState({hasError: false, message: ''});
                 window.location.reload();
               }}
-              className="mt-5 w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 cursor-pointer"
+              className="mt-5 w-full rounded-xl gc-btn-primary py-2.5 text-sm font-semibold cursor-pointer"
             >
               Recargar GeoCam
             </button>

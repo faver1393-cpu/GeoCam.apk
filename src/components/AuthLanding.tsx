@@ -50,7 +50,7 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
           {/* Left: Product overview */}
           <div className="lg:col-span-7 flex flex-col justify-center">
-            <p className="text-xs font-semibold text-blue-700 tracking-wide">
+            <p className="text-xs font-semibold gc-text-accent tracking-wide">
               Sin publicidad · Modo sin conexión · Exportación profesional
             </p>
             <h1 className="mt-3 text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight leading-tight">
@@ -64,7 +64,9 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
 
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 border-t border-slate-200 pt-6">
               <div className="flex items-start gap-3">
-                <Camera className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
+                <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                  <Camera className="w-4 h-4" />
+                </span>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Foto, Video y Plantillas</h3>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -73,7 +75,9 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
+                <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Antifraude + IA</h3>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -82,7 +86,9 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <MapPin className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
+                <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4" />
+                </span>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Mapa de Fotos y KML</h3>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -91,7 +97,9 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <Clock className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
+                <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4" />
+                </span>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Checador y Checklists</h3>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -106,7 +114,7 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
           <div className="lg:col-span-5 flex items-center">
             <div className="w-full rounded-2xl bg-white border border-slate-200 p-7 sm:p-8 shadow-xs">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl gc-icon-tile-solid flex items-center justify-center shrink-0">
                   <Cloud className="w-5 h-5" />
                 </div>
                 <div>
@@ -123,20 +131,20 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
 
               <div className="mt-6 space-y-2.5 text-xs text-slate-600 border-t border-slate-100 pt-4">
                 <div className="flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckSquare className="w-4 h-4 gc-icon-accent shrink-0" />
                   <span>Fotos ilimitadas en cámara sin marca forzada ni anuncios</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckSquare className="w-4 h-4 gc-icon-accent shrink-0" />
                   <span>Exportación PDF, Excel, Collage, ZIP, KMZ y Google Drive</span>
                 </div>
               </div>
 
               {pendingJoinCode && (
-                <div className="mt-4 rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-3 text-xs text-blue-950">
+                <div className="mt-4 rounded-xl gc-surface-soft px-3.5 py-3 text-xs text-slate-900">
                   <p className="font-bold">Invitación de equipo detectada</p>
-                  <p className="mt-0.5 text-blue-800">
-                    Código <span className="font-mono-tabular font-extrabold">{pendingJoinCode}</span>.
+                  <p className="mt-0.5 text-slate-700">
+                    Código <span className="font-mono-tabular font-extrabold gc-text-accent">{pendingJoinCode}</span>.
                     Inicia sesión con <strong>tu propia cuenta de Google</strong> para unirte
                     automáticamente al equipo.
                   </p>

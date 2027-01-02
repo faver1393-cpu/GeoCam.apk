@@ -70,6 +70,71 @@
   }
 }
 
+/* Unified GeoCam Color Identity Utilities (synced dynamically with settings.uiTheme) */
+.gc-btn-primary {
+  background: var(--gc-active-bg);
+  color: #ffffff;
+  transition: filter 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+.gc-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.gc-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.gc-btn-soft {
+  background-color: var(--gc-soft-bg);
+  color: var(--gc-text-on-light);
+  border: 1px solid var(--gc-soft-border);
+  transition: filter 150ms ease, transform 120ms ease;
+}
+.gc-btn-soft:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.gc-surface-soft {
+  background-color: var(--gc-surface-tint);
+  border-color: var(--gc-soft-border);
+}
+
+.gc-icon-tile {
+  background-color: var(--gc-soft-bg);
+  color: var(--gc-primary);
+  border: 1px solid var(--gc-soft-border);
+}
+
+.gc-icon-tile-solid {
+  background: var(--gc-active-bg);
+  color: #ffffff;
+}
+
+.gc-text-accent {
+  color: var(--gc-text-on-light);
+}
+
+.gc-icon-accent {
+  color: var(--gc-primary);
+}
+
+.gc-bg-accent {
+  background-color: var(--gc-primary);
+}
+
+.gc-border-accent {
+  border-color: var(--gc-primary);
+}
+
+.gc-focus:focus {
+  outline: none;
+  border-color: var(--gc-primary);
+  box-shadow: 0 0 0 3px var(--gc-soft-bg);
+}
+
+.gc-check {
+  accent-color: var(--gc-primary);
+}
+
 /* Official Google Sign-In Material Button Styling */
 .gsi-material-button {
   -moz-user-select: none;

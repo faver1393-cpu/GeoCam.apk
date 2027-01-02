@@ -13,8 +13,17 @@ export type AppSection =
   | 'verify'
   | 'settings';
 
+export type AppProfileMode = 'manager' | 'leader';
 export type AspectRatioOption = '3:4' | '9:16' | '1:1' | 'full';
-export type CameraFilterOption = 'none' | 'vivid' | 'contrast' | 'document';
+export type CameraFilterOption =
+  | 'none'
+  | 'vivid'
+  | 'warm'
+  | 'cool'
+  | 'sepia'
+  | 'bw'
+  | 'contrast'
+  | 'document';
 export type PhotoResolutionOption = 'high' | 'recommended' | 'compact';
 export type TemplateOrientation = 'auto' | 'portrait' | 'landscape';
 export type CoordFormatOption = 'decimal' | 'dms';
@@ -180,6 +189,8 @@ export interface CameraSettings {
     | 'classic_amber'
     | 'ocean_slate';
   appIconColor?: 'verde' | 'magenta' | 'rojo' | 'dual';
+  profileMode?: AppProfileMode;
+  profileModeSelected?: boolean;
 }
 
 export interface NearbyPlaceCandidate {
@@ -187,6 +198,8 @@ export interface NearbyPlaceCandidate {
   subtitle?: string;
   isMall?: boolean;
   isBrand?: boolean;
+  isRegistered?: boolean;
+  brandLabel?: string;
   distanceM?: number;
 }
 
@@ -230,7 +243,7 @@ export interface TeamMember {
   joinedAtIso?: string;
 }
 
-export type AlbumMarca = 'POPSY' | 'JUAN_VALDEZ' | 'COOKIE_JAAR';
+export type AlbumMarca = 'POPSY' | 'JUAN_VALDEZ' | 'POPSY_KOKORIKO' | 'COOKIE_JAAR';
 export type AlbumEstadoFoto = 'PENDIENTE' | 'APROBADA' | 'DEVUELTA' | 'NO_APLICA';
 
 export interface AlbumSlotDefinition {
@@ -265,6 +278,8 @@ export interface AlbumPdvRecord {
   ciudad: string;
   direccionOficial?: string;
   codigoPostal?: string;
+  lat?: number;
+  lng?: number;
   tieneParque: boolean;
   palabrasClaveOcr?: string;
   assignedUserId?: string;

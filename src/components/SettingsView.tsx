@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Share2,
   ShieldCheck,
+  Store,
   Terminal,
   User as UserIcon,
 } from 'lucide-react';
@@ -207,10 +208,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Local Mode Banner (optional Google Sign-In later) */}
         {isLocalMode && (
-          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="gc-surface-soft rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-blue-950">Modo Local activo</p>
-              <p className="text-xs text-blue-800 mt-0.5">
+              <p className="text-sm font-bold text-slate-900">Modo Local activo</p>
+              <p className="text-xs text-slate-600 mt-0.5">
                 Tus fotos, plantillas y checklists se guardan en este dispositivo. Inicia sesión con Google cuando quieras sincronizar con tu equipo.
               </p>
             </div>
@@ -218,7 +219,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={onSignInGoogle}
-                className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-xl gc-btn-primary text-xs font-bold shadow-xs cursor-pointer shrink-0"
               >
                 Iniciar sesión con Google
               </button>
@@ -226,13 +227,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
 
+        {/* Perfil de Uso: Gerente / Administrador vs Líder de Punto */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Perfil de uso de la aplicación</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Cambia entre la vista limpia para Líderes de Punto y las herramientas completas de Gerente / Administrador.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(
+              [
+                {
+                  id: 'leader' as const,
+                  title: 'Líder de Punto / Usuario',
+                  desc: 'Vista limpia: cámara, tu álbum, checklists y escáner.',
+                  icon: Store,
+                },
+                {
+                  id: 'manager' as const,
+                  title: 'Gerente / Administrador',
+                  desc: 'Control total: tiendas, plantillas Excel, revisión e informes.',
+                  icon: Briefcase,
+                },
+              ]
+            ).map((opt) => {
+              const active = (settings.profileMode || 'manager') === opt.id;
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    onUpdateSettings({profileMode: opt.id, profileModeSelected: true});
+                    onNotify(`Perfil cambiado a ${opt.title}.`);
+                  }}
+                  className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    active
+                      ? 'gc-surface-soft gc-border-accent shadow-2xs'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      active ? 'gc-bg-accent text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900">{opt.title}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Group 0: Mi Tarjeta de Visita Corporativa (Teléfono y Correo Corporativo para plantillas de marca) */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Mi Tarjeta de Visita Corporativa</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Se muestra automáticamente en la barra blanca inferior de Juan Valdez, Popsy y Popsy + Cookie Jaar.
+                Se muestra automáticamente en la barra blanca inferior de Juan Valdez, Popsy y Popsy + Kokoriko.
               </p>
             </div>
             <button
@@ -275,7 +334,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={corporateProfile.title}
                 onValueChange={(val) => onUpdateCorporateProfile({title: val})}
                 placeholder="Ej. GD Distrito Montería"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 gc-focus"
               />
             </div>
 
@@ -289,7 +348,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={corporateProfile.fullName}
                 onValueChange={(val) => onUpdateCorporateProfile({fullName: val})}
                 placeholder="Ej. María Fernanda López"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 gc-focus"
               />
             </div>
 
@@ -303,7 +362,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={corporateProfile.phone}
                 onValueChange={(val) => onUpdateCorporateProfile({phone: val})}
                 placeholder="Ej. +57 310 555 1234"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-900 gc-focus"
               />
             </div>
 
@@ -317,7 +376,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={corporateProfile.email}
                 onValueChange={(val) => onUpdateCorporateProfile({email: val})}
                 placeholder="nombre@comercialallan.com"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 gc-focus"
               />
             </div>
           </div>
@@ -327,7 +386,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
           <div className="p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <FolderOpen className="w-5 h-5 text-blue-700 shrink-0" />
+              <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                <FolderOpen className="w-4 h-4" />
+              </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900">
                   Ubicación para el guardado de fotos
@@ -339,13 +400,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="text"
               value={settings.saveLocationLabel}
               onValueChange={(val) => onUpdateSettings({saveLocationLabel: val})}
-              className="text-right text-xs font-medium text-slate-700 border border-slate-200 rounded-lg px-2.5 py-1.5 w-40"
+              className="text-right text-xs font-medium text-slate-700 border border-slate-200 rounded-lg px-2.5 py-1.5 w-40 gc-focus"
             />
           </div>
 
           <div className="p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <CloudUpload className="w-5 h-5 text-blue-700 shrink-0" />
+              <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                <CloudUpload className="w-4 h-4" />
+              </span>
               <div>
                 <p className="text-sm font-semibold text-slate-900">Google Drive</p>
                 <p className="text-xs text-slate-500">
@@ -360,8 +423,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={onReconnectDrive}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 hasDriveToken
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-blue-700 text-white hover:bg-blue-800'
+                  ? 'gc-btn-soft'
+                  : 'gc-btn-primary'
               }`}
             >
               {hasDriveToken ? 'Conectado' : 'Conectar'}
@@ -377,7 +440,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="text"
               value={settings.fileNamePattern}
               onValueChange={(val) => onUpdateSettings({fileNamePattern: val})}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-800"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-800 gc-focus"
             />
             <div className="flex flex-wrap gap-1.5">
               {['{PROYECTO}', '{FECHA}', '{HORA}'].map((tok) => (
@@ -406,7 +469,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={settings.autoSaveOriginal}
               onChange={(e) => onUpdateSettings({autoSaveOriginal: e.target.checked})}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className="w-5 h-5 gc-check cursor-pointer"
             />
           </label>
         </div>
@@ -435,7 +498,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       active
-                        ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10'
+                        ? 'gc-surface-soft gc-border-accent shadow-2xs'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -483,7 +546,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className={`flex flex-col items-center gap-2 p-2.5 rounded-2xl border transition-all cursor-pointer ${
                       active
-                        ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10'
+                        ? 'gc-surface-soft gc-border-accent shadow-2xs'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -496,7 +559,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         className="w-14 h-14 rounded-2xl shadow-md border border-black/10 object-cover"
                       />
                       {active && (
-                        <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm">
+                        <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full gc-bg-accent text-white flex items-center justify-center shadow-sm">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </span>
                       )}
@@ -522,7 +585,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 onUpdateSettings({resolution: e.target.value as PhotoResolutionOption})
               }
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white"
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white gc-focus"
             >
               <option value="high">Alta (1920px)</option>
               <option value="recommended">Recomendada (1440px)</option>
@@ -536,7 +599,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={settings.mirrorFrontCamera}
               onChange={(e) => onUpdateSettings({mirrorFrontCamera: e.target.checked})}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className="w-5 h-5 gc-check cursor-pointer"
             />
           </label>
 
@@ -546,7 +609,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={settings.showGrid}
               onChange={(e) => onUpdateSettings({showGrid: e.target.checked})}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className="w-5 h-5 gc-check cursor-pointer"
             />
           </label>
 
@@ -556,7 +619,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={settings.shutterSound}
               onChange={(e) => onUpdateSettings({shutterSound: e.target.checked})}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className="w-5 h-5 gc-check cursor-pointer"
             />
           </label>
 
@@ -567,7 +630,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 onUpdateSettings({templateOrientation: e.target.value as TemplateOrientation})
               }
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white"
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white gc-focus"
             >
               <option value="auto">Automático</option>
               <option value="portrait">Vertical</option>
@@ -587,7 +650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="checkbox"
                 checked={settings.showOfficialStamp}
                 onChange={(e) => onUpdateSettings({showOfficialStamp: e.target.checked})}
-                className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                className="w-5 h-5 gc-check cursor-pointer"
               />
             </label>
             {settings.showOfficialStamp && (
@@ -595,7 +658,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 value={settings.officialStampText}
                 onValueChange={(val) => onUpdateSettings({officialStampText: val})}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs gc-focus"
                 placeholder="Texto del sello oficial..."
               />
             )}
@@ -612,7 +675,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="checkbox"
               checked={settings.photoCodeLateral}
               onChange={(e) => onUpdateSettings({photoCodeLateral: e.target.checked})}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+              className="w-5 h-5 gc-check cursor-pointer"
             />
           </label>
         </div>
@@ -647,14 +710,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Copia tu configuración de sello para que todos tus colegas la usen.
               </p>
             </div>
-            <Share2 className="w-4 h-4 text-blue-700 shrink-0" />
+            <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+              <Share2 className="w-4 h-4" />
+            </span>
           </button>
 
           {/* Módulo de Actualizaciones de la app */}
           <div className="p-4 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
                   <RefreshCw className={`w-4 h-4 ${otaChecking || otaApplying ? 'animate-spin' : ''}`} />
                 </div>
                 <div>
@@ -662,13 +727,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <p className="text-sm font-bold text-slate-900">
                       {isStudioHost ? 'Actualizaciones OTA (Vercel)' : 'Actualizaciones de la app'}
                     </p>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono-tabular font-bold">
+                    <span className="px-2 py-0.5 rounded-lg gc-surface-soft text-[10px] font-mono-tabular font-bold">
                       {isStudioHost
                         ? `v${CURRENT_APP_VERSION} · ${CURRENT_BUILD_ID}`
                         : `v${CURRENT_APP_VERSION}`}
                     </span>
                     {isStudioHost && isNativeCapacitorApp() && (
-                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-lg gc-surface-soft text-[10px] font-bold">
                         APK Nativo
                       </span>
                     )}
@@ -694,7 +759,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     debounceMs={0}
                     onValueChange={(val) => setOtaUrlInput(val)}
                     placeholder={DEFAULT_VERCEL_OTA_URL}
-                    className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-800 focus:outline-none focus:border-blue-600"
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-slate-800 gc-focus"
                   />
                   {otaUrlInput !== DEFAULT_VERCEL_OTA_URL && (
                     <button
@@ -719,7 +784,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 disabled={otaChecking || otaApplying}
                 onClick={handleCheckOta}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl gc-btn-primary text-xs font-bold disabled:opacity-60 cursor-pointer shadow-xs"
               >
                 {otaChecking ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -736,8 +801,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={handleApplyOta}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-60 cursor-pointer ${
                     otaResult?.status === 'update_available'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      ? 'gc-btn-primary shadow-xs'
+                      : 'gc-btn-soft'
                   }`}
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -758,7 +823,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   otaResult.status === 'update_available'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : otaResult.status === 'up_to_date'
-                    ? 'bg-blue-50 border-blue-200 text-blue-900'
+                    ? 'gc-surface-soft text-slate-900'
                     : 'bg-amber-50 border-amber-200 text-amber-900'
                 }`}
               >
@@ -827,7 +892,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={downloadingZip}
                       onClick={handleDownloadAndroidZip}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold shadow-xs cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl gc-btn-primary disabled:opacity-60 font-bold shadow-xs cursor-pointer"
                     >
                       {downloadingZip ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -902,7 +967,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="p-4 flex items-center justify-between text-xs text-slate-500">
             <span className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <ShieldCheck className="w-4 h-4 gc-icon-accent" />
               <span>GeoCam v{CURRENT_APP_VERSION} · Sin anuncios</span>
             </span>
             {isStudioHost && <span className="font-mono-tabular">com.geocam.fieldapp</span>}

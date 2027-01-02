@@ -184,14 +184,14 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
                 onKeyDown={(e) => e.key === 'Enter' && runLookup(codeInput)}
                 placeholder="Ej. ERKA3GUB3K1XWD"
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 font-mono-tabular text-sm tracking-widest uppercase focus:outline-none focus:border-blue-600"
+                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 font-mono-tabular text-sm tracking-widest uppercase gc-focus"
               />
             </div>
             <button
               type="button"
               disabled={searching || codeInput.trim().length < 14}
               onClick={() => runLookup(codeInput)}
-              className="px-6 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-45 cursor-pointer"
+              className="px-6 py-3 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-45 cursor-pointer shadow-xs"
             >
               {searching ? 'Consultando...' : 'Verificar código'}
             </button>
@@ -245,7 +245,7 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
                     Registro criptográfico autenticado
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Código <span className="font-mono-tabular font-bold text-blue-700">{ledgerEntry.photoCode}</span> ·{' '}
+                    Código <span className="font-mono-tabular font-bold gc-text-accent">{ledgerEntry.photoCode}</span> ·{' '}
                     {ledgerEntry.source === 'live_camera'
                       ? 'Captura directa de cámara GeoCam'
                       : 'Importada desde galería'}
@@ -363,9 +363,9 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
                   type="button"
                   disabled={aiLoading}
                   onClick={handleRunAiForensics}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <Sparkles className="w-4 h-4" />
                   <span>{aiLoading ? 'Analizando imagen con IA...' : 'Ejecutar análisis forense con IA'}</span>
                 </button>
 
@@ -377,7 +377,7 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
                       <span className="font-bold text-slate-900 uppercase">
                         Veredicto: {aiResult.verdict.replace('_', ' ')}
                       </span>
-                      <span className="font-mono-tabular font-bold text-blue-700">
+                      <span className="font-mono-tabular font-bold gc-text-accent">
                         Confianza: {aiResult.confidenceScore}%
                       </span>
                     </div>

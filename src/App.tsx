@@ -23,6 +23,8 @@ import {
   DEFAULT_CAMERA_SETTINGS,
   DEFAULT_WATERMARK_SECTION_ORDER,
   TEMPLATE_PRESETS,
+  type AlbumPdvRecord,
+  type AppProfileMode,
   type AppSection,
   type AttendanceEventType,
   type AttendanceLog,
@@ -83,9 +85,11 @@ import {
   getClockDriftSeconds,
   getEstimatedNetworkDate,
   haversineDistanceMeters,
+  matchRegisteredPdvsToLocation,
   resolveSmartPdvName,
   reverseGeocodeServer,
 } from './lib/telemetry';
+import {loadLocalNativeAlbumState, subscribeTeamAlbumPdvs} from './lib/nativeAlbumEngine';
 import {
   deleteLocalMedia,
   enqueueOfflineCapture,
@@ -116,6 +120,7 @@ import {
   LocalCardSetupModal,
   ONBOARDING_RESUME_WORKSPACE_KEY,
 } from './components/LocalCardSetupModal';
+import {ProfileModeGate} from './components/ProfileModeGate';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {
   CURRENT_APP_VERSION,
@@ -420,6 +425,9 @@ export default function App() {
   const [attendance, setAttendance] = useState<AttendanceLog[]>(() => initialLocalWs.current!.attendance);
   const [checklists, setChecklists] = useState<ChecklistRun[]>(() => initialLocalWs.current!.checklists);
   const [kmlLayers, setKmlLayers] = useState<KmlOverlayLayer[]>([]);
+  const [albumPdvs, setAlbumPdvs] = useState<AlbumPdvRecord[]>(
+    () => loadLocalNativeAlbumState(initialLocalWs.current!.team.id).pdvs,
+  );
 
   // Navigation & UI Modals
   const [section, setSection] = useState<AppSection>(urlVerifyCode ? 'verify' : 'camera');
@@ -1133,15 +1141,45 @@ export default function App() {
     [resolveLocationMetadata],
   );
 
-  // Automatically sync detected store / mall PDV name into the active template's PDV field
-  // (e.g., inside Unicentro with Popsy template -> "Popsy Unicentro") unless manually overridden
+  // Keep registered Album PDVs synchronized (Firestore when online in a team, or local album storage)
+  // so the Camera always points to the closest registered store automatically.
+  useEffect(() => {
+    const isCloudTeam = Boolean(user && activeTeam && activeTeam.id !== 'local_team');
+    if (isCloudTeam && activeTeam && user) {
+      const myMember = members.find((m) => m.uid === user.uid);
+      const isAlbumSupervisor =
+        settings.profileMode === 'manager' &&
+        (myMember?.role === 'owner' ||
+          myMember?.role === 'admin' ||
+          myMember?.role === 'supervisor' ||
+          activeTeam.ownerId === user.uid ||
+          (user.email || '').toLowerCase() === 'faver1393@gmail.com');
+      const unsub = subscribeTeamAlbumPdvs(activeTeam.id, user, isAlbumSupervisor, (pdvs) => {
+        setAlbumPdvs(pdvs);
+      });
+      return () => unsub();
+    }
+    setAlbumPdvs(loadLocalNativeAlbumState(activeTeam?.id || 'local_team').pdvs);
+    return undefined;
+  }, [user, activeTeam, members, settings.profileMode, section]);
+
+  // Automatically sync closest registered PDV (or GPS-detected store/mall) into active template's PDV field
   useEffect(() => {
     if (manualPdvOverrideRef.current) return;
-    const smartPdv = resolveSmartPdvName(
-      template.id,
-      telemetry.detectedPlaceName,
-      telemetry.detectedMallName,
-    );
+    const registeredClosest = matchRegisteredPdvsToLocation(
+      albumPdvs,
+      telemetry.lat,
+      telemetry.lng,
+      telemetry.city,
+      telemetry.address,
+    )[0];
+    const smartPdv =
+      registeredClosest?.name ||
+      resolveSmartPdvName(
+        template.id,
+        telemetry.detectedPlaceName,
+        telemetry.detectedMallName,
+      );
     if (!smartPdv) return;
 
     const DEFAULT_PDV_PLACEHOLDERS = new Set([
@@ -1167,7 +1205,16 @@ export default function App() {
       );
       return {...prev, customFields: nextFields};
     });
-  }, [telemetry.detectedPlaceName, telemetry.detectedMallName, template.id]);
+  }, [
+    albumPdvs,
+    telemetry.lat,
+    telemetry.lng,
+    telemetry.city,
+    telemetry.address,
+    telemetry.detectedPlaceName,
+    telemetry.detectedMallName,
+    template.id,
+  ]);
 
   const handleSetCurrentPdv = useCallback(
     (pdvName: string) => {
@@ -2167,7 +2214,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center">
         <div className="text-center space-y-2">
-          <div className="w-10 h-10 border-4 border-blue-700 border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-10 h-10 border-4 gc-border-accent border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold text-slate-500">Iniciando GeoCam...</p>
         </div>
       </div>
@@ -2179,13 +2226,13 @@ export default function App() {
       <div className="h-[100dvh] bg-[#F4F6F9] safe-area-shell flex flex-col overflow-hidden">
         <header className="h-14 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 font-extrabold text-slate-900">
-            <ShieldCheck className="w-5 h-5 text-blue-700" />
+            <ShieldCheck className="w-5 h-5 gc-icon-accent" />
             <span>GeoCam · Verificación Pública</span>
           </div>
           <button
             type="button"
             onClick={() => handleGoogleSignIn(false)}
-            className="px-3.5 py-1.5 rounded-xl bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl gc-btn-primary text-xs font-semibold cursor-pointer shadow-xs"
           >
             Iniciar sesión
           </button>
@@ -2198,18 +2245,28 @@ export default function App() {
   }
 
   const uiTheme = getUiTheme(settings.uiTheme);
+  const activeProfileMode: AppProfileMode = settings.profileMode || 'manager';
+  const isManagerProfile = activeProfileMode === 'manager';
 
-  const NAV_ITEMS: Array<{id: AppSection; label: string; icon: React.ComponentType<{className?: string}>}> = [
+  const ALL_NAV_ITEMS: Array<{
+    id: AppSection;
+    label: string;
+    icon: React.ComponentType<{className?: string}>;
+    managerOnly?: boolean;
+  }> = [
     {id: 'camera', label: 'Cámara', icon: Camera},
     {id: 'scanner', label: 'Escáner PDF', icon: ScanLine},
     {id: 'photo_album', label: 'Álbum de Fotos', icon: Images},
     {id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
-    {id: 'teamspace', label: 'Teamspace', icon: LayoutDashboard},
+    {id: 'teamspace', label: 'Galería', icon: LayoutDashboard},
     {id: 'attendance', label: 'Checador / Asistencia', icon: Clock},
-    {id: 'reports', label: 'Informes y Descargas', icon: FileText},
-    {id: 'verify', label: 'Verificar', icon: ShieldCheck},
+    {id: 'reports', label: 'Informes y Descargas', icon: FileText, managerOnly: true},
+    {id: 'verify', label: 'Verificar', icon: ShieldCheck, managerOnly: true},
     {id: 'settings', label: 'Ajustes', icon: Settings},
   ];
+  const NAV_ITEMS = isManagerProfile
+    ? ALL_NAV_ITEMS
+    : ALL_NAV_ITEMS.filter((item) => !item.managerOnly);
 
   return (
     <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#090D16] safe-area-shell">
@@ -2402,6 +2459,7 @@ export default function App() {
                 onClearChecklistBinding={() => setChecklistBinding(null)}
                 albumBinding={albumBinding}
                 onClearAlbumBinding={() => setAlbumBinding(null)}
+                registeredPdvs={albumPdvs}
                 attendanceNextLabel={attendanceBinding?.label}
                 onCaptureComplete={handleCaptureComplete}
                 onOpenDrawer={() => setDrawerOpen(true)}
@@ -2444,6 +2502,7 @@ export default function App() {
             {section === 'photo_album' && (
               <PhotoAlbumView
                 uiThemePreset={settings.uiTheme}
+                profileMode={activeProfileMode}
                 user={user}
                 activeTeam={activeTeam}
                 members={members}
@@ -2468,12 +2527,12 @@ export default function App() {
                 pendingAlbumCapture={pendingAlbumCapture}
                 onConsumePendingAlbumCapture={() => setPendingAlbumCapture(null)}
                 onLaunchCameraForSlot={(binding) => {
-                  // Auto-select matching corporate brand watermark (Popsy, Juan Valdez or Cookie Jaar) & PDV label
+                  // Auto-select matching corporate brand watermark (Popsy, Juan Valdez or Popsy + Kokoriko) & PDV label
                   // Photo Album captures include ONLY geolocation watermark (NO business card footer)
                   const presetId =
                     binding.marca === 'JUAN_VALDEZ'
                       ? 'juan_valdez'
-                      : binding.marca === 'COOKIE_JAAR'
+                      : binding.marca === 'POPSY_KOKORIKO' || binding.marca === 'COOKIE_JAAR'
                       ? 'popsy_cookie_jaar'
                       : 'popsy';
                   const presetBase = hydrateTemplate(TEMPLATE_PRESETS[presetId]);
@@ -2829,12 +2888,14 @@ export default function App() {
         onShareApp={handleShareAppApk}
         onJoinTeam={handleJoinTeamAndSwitch}
         onOpenSettings={() => setSection('settings')}
+        onOpenTemplates={() => setTemplateSheetMode('catalog')}
         onOpenTeamspace={() => setSection('teamspace')}
         onOpenScanner={() => setSection('scanner')}
         onOpenPhotoAlbum={() => setSection('photo_album')}
         onOpenChecklists={() => setSection('checklists')}
         onOpenAttendance={() => setSection('attendance')}
         onOpenReports={() => setSection('reports')}
+        profileMode={activeProfileMode}
         unreadChecklistsCount={unreadNotificationCount}
         onSignOut={async () => {
           setDrawerOpen(false);
@@ -2953,7 +3014,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
                 <CloudUpload className="w-5 h-5" />
               </div>
               <div>
@@ -2988,7 +3049,7 @@ export default function App() {
                 type="button"
                 disabled={driveUploading}
                 onClick={executeConfirmedDriveUpload}
-                className="flex-1 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 {driveUploading ? 'Subiendo...' : 'Confirmar y subir'}
               </button>
@@ -2997,9 +3058,27 @@ export default function App() {
         </div>
       )}
 
+      {/* Mandatory First-Launch Profile Mode Selector (Gerente vs Líder de Punto) */}
+      <ProfileModeGate
+        open={!settings.profileModeSelected && section !== 'verify'}
+        uiThemePreset={settings.uiTheme}
+        appIconColor={settings.appIconColor}
+        onSelectMode={(chosenMode) => {
+          handleUpdateSettings({
+            profileMode: chosenMode,
+            profileModeSelected: true,
+          });
+          showToast(
+            chosenMode === 'manager'
+              ? 'Perfil Gerente / Administrador activado.'
+              : 'Perfil Líder de Punto activado (interfaz limpia).',
+          );
+        }}
+      />
+
       {/* First-Launch Setup Wizard: Business Card -> Optional Google/Drive + Team -> App & Icon Colors */}
       <LocalCardSetupModal
-        open={showLocalCardSetup && section !== 'verify'}
+        open={Boolean(settings.profileModeSelected) && showLocalCardSetup && section !== 'verify'}
         initialStep={onboardingInitialStep}
         initialProfile={corporateProfile}
         pendingJoinCode={pendingJoinCode}
@@ -3114,7 +3193,7 @@ export default function App() {
                                   ? 'bg-rose-400'
                                   : isAdded
                                   ? 'bg-emerald-400'
-                                  : 'bg-sky-400'
+                                  : 'gc-bg-accent'
                               }`}
                             />
                             <span>{item}</span>
@@ -3190,22 +3269,17 @@ export default function App() {
 
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    <Sparkles className="w-3.5 h-3.5 gc-icon-accent" />
                     <span>Novedades de esta versión</span>
                   </p>
                   <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                     {CURRENT_RELEASE_CHANGES.map((item, idx) => {
                       const isRemoved = /^se quitó|^eliminado/i.test(item.trim());
-                      const isAdded = /^se agregó|^nuevo/i.test(item.trim());
                       return (
                         <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 leading-snug">
                           <span
                             className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                              isRemoved
-                                ? 'bg-rose-500'
-                                : isAdded
-                                ? 'bg-emerald-500'
-                                : 'bg-blue-500'
+                              isRemoved ? 'bg-rose-500' : 'gc-bg-accent'
                             }`}
                           />
                           <span>{item}</span>
@@ -3221,7 +3295,7 @@ export default function App() {
                     markCurrentVersionSeen();
                     setJustUpdatedFrom(null);
                   }}
-                  className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+                  className="w-full py-3 rounded-2xl gc-btn-primary text-sm font-bold cursor-pointer shadow-xs"
                 >
                   Entendido, continuar
                 </button>

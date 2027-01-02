@@ -1,17 +1,17 @@
-export const CURRENT_APP_VERSION = '2.6.16';
-export const CURRENT_BUILD_ID = '20270102.03';
+export const CURRENT_APP_VERSION = '2.6.17';
+export const CURRENT_BUILD_ID = '20270102.04';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Estilo visual completo estilo Apple iOS extendido a todos los menús, barra lateral, tarjetas, paneles deslizables, interruptores y ventanas de toda la aplicación, conservando 100% de las funciones y tu color de identidad.';
+  'Módulo de aprobación del Álbum de Fotos ahora organizado tienda por tienda con un listado compacto por cada punto de venta, aprobación rápida y paso directo a la siguiente tienda.';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se mejoró: menú lateral y navegación de escritorio al estilo Apple iOS / iPadOS con vidrio translúcido, íconos en cuadros redondeados e interruptores nativos iOS.',
-  'Se mejoró: todas las pantallas, tarjetas agrupadas, ventanas emergentes y paneles inferiores (Álbum, Equipo, Escáner PDF, Plantillas, Checklists, Asistencia, Ajustes e Informes) con acabado Apple iOS.',
-  'Se conservó: exactamente toda la funcionalidad, flujos, marcas, roles y selector de color personalizado.',
+  'Se mejoró: la pestaña Revisión ahora muestra primero el listado de tiendas con sus contadores de pendientes, aprobadas y devueltas.',
+  'Se agregó: vista de listado compacto por punto de venta para aprobar foto por foto, devolver con observación o aprobar todas las pendientes de la tienda en un toque.',
+  'Se agregó: botón Siguiente tienda para recorrer la revisión tienda por tienda sin volver atrás.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

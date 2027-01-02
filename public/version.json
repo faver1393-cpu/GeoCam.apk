@@ -1,15 +1,15 @@
 {
   "app": "GeoCam",
-  "version": "2.6.16",
-  "build": "20270102.03",
+  "version": "2.6.17",
+  "build": "20270102.04",
   "channel": "production",
   "mandatory": true,
-  "releasedAt": "2027-01-02T14:00:00-05:00",
+  "releasedAt": "2027-01-02T14:20:00-05:00",
   "vercelUrl": "https://geocam-android-studio.vercel.app",
-  "notes": "Estilo visual completo estilo Apple iOS extendido a todos los menús, barra lateral, tarjetas, paneles deslizables, interruptores y ventanas de toda la aplicación, conservando 100% de las funciones y tu color de identidad.",
+  "notes": "Módulo de aprobación del Álbum de Fotos ahora organizado tienda por tienda con un listado compacto por cada punto de venta, aprobación rápida y paso directo a la siguiente tienda.",
   "changes": [
-    "Se mejoró: menú lateral y navegación de escritorio al estilo Apple iOS / iPadOS con vidrio translúcido, íconos en cuadros redondeados e interruptores nativos iOS.",
-    "Se mejoró: todas las pantallas, tarjetas agrupadas, ventanas emergentes y paneles inferiores (Álbum, Equipo, Escáner PDF, Plantillas, Checklists, Asistencia, Ajustes e Informes) con acabado Apple iOS.",
-    "Se conservó: exactamente toda la funcionalidad, flujos, marcas, roles y selector de color personalizado."
+    "Se mejoró: la pestaña Revisión ahora muestra primero el listado de tiendas con sus contadores de pendientes, aprobadas y devueltas.",
+    "Se agregó: vista de listado compacto por punto de venta para aprobar foto por foto, devolver con observación o aprobar todas las pendientes de la tienda en un toque.",
+    "Se agregó: botón Siguiente tienda para recorrer la revisión tienda por tienda sin volver atrás."
   ]
 }

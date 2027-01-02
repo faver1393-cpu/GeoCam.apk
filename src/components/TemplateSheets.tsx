@@ -1,10 +1,14 @@
 import React, {useRef, useState} from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Ban,
   ChevronLeft,
   ChevronRight,
   Compass,
   CopyPlus,
+  Lock,
   Palette,
   Plus,
   RotateCcw,
@@ -16,9 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_WATERMARK_SECTION_ORDER,
   PRESET_ORDERED_IDS,
   TEMPLATE_PRESETS,
   type CorporateProfile,
+  type PhotoCodePositionOption,
   type StampBgStyleOption,
   type StampCompactScaleOption,
   type StampFontScaleOption,
@@ -26,6 +32,7 @@ import {
   type TelemetrySnapshot,
   type TemplateCategory,
   type TemplatePresetId,
+  type WatermarkSectionKey,
   type WatermarkTemplate,
 } from '../types/geocam';
 import {formatSpanishDateParts} from '../lib/telemetry';
@@ -108,7 +115,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState<TemplateCategory>('all');
-  const [editorTray, setEditorTray] = useState<'none' | 'color' | 'layout' | 'save_as'>('none');
+  const [editorTray, setEditorTray] = useState<'none' | 'color' | 'order' | 'layout' | 'save_as'>('none');
   const [saveAsName, setSaveAsName] = useState('');
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldValue, setNewFieldValue] = useState('');
@@ -747,19 +754,28 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               />
             </div>
 
-            {/* 6. Hora */}
+            {/* 6. Hora (Obligatorio) */}
             <div className="py-3 flex items-center justify-between gap-3">
-              <label className="flex items-center gap-3 cursor-pointer">
+              <div className="flex items-center gap-3 min-w-0">
                 <input
                   type="checkbox"
-                  checked={template.showTime}
-                  onChange={(e) => update({showTime: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  checked={true}
+                  disabled
+                  readOnly
+                  className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed shrink-0"
                 />
-                <span className="text-sm font-medium text-slate-800">
-                  Hora: {nowParts.dateStr} {nowParts.timeStr}
-                </span>
-              </label>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Hora: {nowParts.dateStr} {nowParts.timeStr}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                      <Lock className="w-2.5 h-2.5" />
+                      Obligatorio
+                    </span>
+                  </div>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => update({timeFormat24h: !template.timeFormat24h})}
@@ -769,20 +785,33 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               </button>
             </div>
 
-            {/* 7. Ubicación */}
-            <label className="py-3 flex items-center justify-between gap-3 cursor-pointer">
-              <span className="flex items-center gap-3 min-w-0">
+            {/* 7. Ubicación, Dirección y Código Postal (Obligatorio · GPS no editable) */}
+            <div className="py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <input
                   type="checkbox"
-                  checked={template.showLocation}
-                  onChange={(e) => update({showLocation: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer"
+                  checked={true}
+                  disabled
+                  readOnly
+                  className="w-5 h-5 accent-emerald-600 opacity-85 shrink-0 cursor-not-allowed"
                 />
-                <span className="text-sm font-medium text-slate-800 truncate">
-                  Ubicación: {telemetry.address || 'Automática por GPS'}
-                </span>
-              </span>
-            </label>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium text-slate-800 truncate">
+                      Ubicación, Dirección y CP
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                      <Lock className="w-2.5 h-2.5" />
+                      Obligatorio
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {telemetry.address || 'Automática por GPS (tiempo real 5–10 m)'}
+                    {telemetry.postalCode ? ` · CP ${telemetry.postalCode}` : ''}
+                  </p>
+                </div>
+              </div>
+            </div>
 
             {/* 8. Coordenadas */}
             <div className="py-3 flex items-center justify-between gap-3">
@@ -806,19 +835,24 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               </button>
             </div>
 
-            {/* 9. Clima */}
-            <label className="py-3 flex items-center justify-between gap-3 cursor-pointer">
-              <span className="flex items-center gap-3">
+            {/* 9. Clima (Obligatorio) */}
+            <div className="py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
                 <input
                   type="checkbox"
-                  checked={template.showWeather}
-                  onChange={(e) => update({showWeather: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
+                  checked={true}
+                  disabled
+                  readOnly
+                  className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed"
                 />
-                <span className="text-sm font-medium text-slate-800">Clima</span>
-              </span>
+                <span className="text-sm font-medium text-slate-800">Estado del Clima</span>
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                  <Lock className="w-2.5 h-2.5" />
+                  Obligatorio
+                </span>
+              </div>
               <span className="text-xs text-slate-500">{telemetry.weather || 'Automático'}</span>
-            </label>
+            </div>
 
             {/* 10. Mapa */}
             <label className="py-3 flex items-center justify-between gap-3 cursor-pointer">
@@ -893,20 +927,55 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               />
             </div>
 
-            {/* 14. Código de foto */}
-            <label className="py-3 flex items-center justify-between gap-3 cursor-pointer">
-              <span className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={template.showPhotoCode}
-                  onChange={(e) => update({showPhotoCode: e.target.checked})}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
-                />
-                <span className="text-sm font-medium text-slate-800">
-                  Código de foto antifraude (14 caracteres)
-                </span>
-              </span>
-            </label>
+            {/* 14. Código de foto antifraude (Obligatorio + Selector Lateral Izq / Lateral Der / Abajo) */}
+            <div className="py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={true}
+                    disabled
+                    readOnly
+                    className="w-5 h-5 accent-emerald-600 opacity-85 cursor-not-allowed shrink-0"
+                  />
+                  <span className="text-sm font-medium text-slate-800 truncate">
+                    Código de verificación
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                    <Lock className="w-2.5 h-2.5" />
+                    Obligatorio
+                  </span>
+                </div>
+              </div>
+              <div className="pl-8 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-500">Ubicación del código:</span>
+                <div className="flex gap-1">
+                  {(
+                    [
+                      {id: 'right', label: 'Lateral Der'},
+                      {id: 'left', label: 'Lateral Izq'},
+                      {id: 'bottom', label: 'Abajo'},
+                    ] as Array<{id: PhotoCodePositionOption; label: string}>
+                  ).map((posOpt) => {
+                    const active = (template.photoCodePosition || 'right') === posOpt.id;
+                    return (
+                      <button
+                        key={posOpt.id}
+                        type="button"
+                        onClick={() => update({photoCodePosition: posOpt.id})}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          active
+                            ? 'bg-blue-700 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {posOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
             {/* 15. Nota */}
             <div className="py-3 flex items-center justify-between gap-3">
@@ -994,6 +1063,121 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               </div>
             </div>
           )}
+
+          {editorTray === 'order' &&
+            (() => {
+              const SECTION_LABELS: Record<WatermarkSectionKey, string> = {
+                place: 'Lugar / Punto de Venta',
+                time: 'Hora y Fecha',
+                location: 'Ubicación y Dirección GPS',
+                postal: 'Código Postal y Plus',
+                company: 'Empresa y Campos',
+                weather: 'Estado del Clima',
+              };
+              const currentOrder: WatermarkSectionKey[] = (() => {
+                const raw = Array.isArray(template.sectionOrder) ? template.sectionOrder : [];
+                const list: WatermarkSectionKey[] = [...raw];
+                for (const k of DEFAULT_WATERMARK_SECTION_ORDER) {
+                  if (!list.includes(k)) list.push(k);
+                }
+                return list;
+              })();
+
+              const moveSection = (idx: number, delta: -1 | 1) => {
+                const target = idx + delta;
+                if (target < 0 || target >= currentOrder.length) return;
+                const next = [...currentOrder];
+                const [item] = next.splice(idx, 1);
+                next.splice(target, 0, item);
+                update({sectionOrder: next});
+              };
+
+              return (
+                <div className="px-5 py-3 border-t border-slate-100 space-y-2.5 bg-slate-50 text-xs max-h-64 overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700">
+                      Orden de apartados (Arriba / Abajo)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({
+                          sectionOrder: [...DEFAULT_WATERMARK_SECTION_ORDER],
+                          photoCodePosition: 'right',
+                        })
+                      }
+                      className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Restablecer
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {currentOrder.map((key, idx) => (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-4 h-4 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="font-semibold text-slate-800 truncate">
+                            {SECTION_LABELS[key]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveSection(idx, -1)}
+                            aria-label={`Subir ${SECTION_LABELS[key]}`}
+                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === currentOrder.length - 1}
+                            onClick={() => moveSection(idx, 1)}
+                            aria-label={`Bajar ${SECTION_LABELS[key]}`}
+                            className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-700 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80">
+                    <span className="font-semibold text-slate-600">Código de foto</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          {id: 'right', label: 'Lateral Der'},
+                          {id: 'left', label: 'Lateral Izq'},
+                          {id: 'bottom', label: 'Abajo'},
+                        ] as Array<{id: PhotoCodePositionOption; label: string}>
+                      ).map((posOpt) => (
+                        <button
+                          key={posOpt.id}
+                          type="button"
+                          onClick={() => update({photoCodePosition: posOpt.id})}
+                          className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                            (template.photoCodePosition || 'right') === posOpt.id
+                              ? 'bg-blue-700 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {posOpt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
           {editorTray === 'layout' && (
             <div className="px-5 py-3 border-t border-slate-100 space-y-3 bg-slate-50 text-xs">
@@ -1170,12 +1354,12 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
             </div>
           )}
 
-          {/* Footer Controls: Color | Estilo | Guardar Copia | Hecho */}
-          <div className="p-3.5 border-t border-slate-200 flex items-center gap-2">
+          {/* Footer Controls: Color | Orden | Estilo | Guardar Copia | Hecho */}
+          <div className="p-3 border-t border-slate-200 flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setEditorTray((t) => (t === 'color' ? 'none' : 'color'))}
-              className={`inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'color'
                   ? 'border-blue-600 bg-blue-50 text-blue-700'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -1187,8 +1371,21 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
 
             <button
               type="button"
+              onClick={() => setEditorTray((t) => (t === 'order' ? 'none' : 'order'))}
+              className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                editorTray === 'order'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>Orden</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setEditorTray((t) => (t === 'layout' ? 'none' : 'layout'))}
-              className={`inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'layout'
                   ? 'border-blue-600 bg-blue-50 text-blue-700'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -1204,15 +1401,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
                 setSaveAsName(`${template.name} Pro`);
                 setEditorTray((t) => (t === 'save_as' ? 'none' : 'save_as'));
               }}
-              className={`inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                 editorTray === 'save_as'
                   ? 'border-blue-600 bg-blue-50 text-blue-700'
                   : 'border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
               <CopyPlus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Guardar nueva</span>
-              <span className="sm:hidden">Guardar</span>
+              <span className="hidden sm:inline">Guardar</span>
             </button>
 
             <button

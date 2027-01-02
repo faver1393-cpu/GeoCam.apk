@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#6D0C37" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Popsy Costa Sur" />
+  <title>Popsy Costa Sur - Álbum Fotográfico v2.0</title>
+
+  <link id="appFavicon" rel="icon" type="image/jpeg" href="https://lh3.googleusercontent.com/d/1oZTPeSXKVmfqFmtTw04FYkvfmgnZMWb-" />
+  <link id="appleIcon" rel="apple-touch-icon" href="https://lh3.googleusercontent.com/d/1oZTPeSXKVmfqFmtTw04FYkvfmgnZMWb-" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <style>
+    :root { --popsy-magenta: #C8105E; --popsy-dark: #6D0C37; --jv-brown: #9A3412; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background-color: #f8f5f7; }
+    .btn-popsy { background-color: var(--popsy-magenta); color: #fff; }
+    .btn-popsy:hover { background-color: var(--popsy-dark); }
+    .bg-popsy-header { background: linear-gradient(135deg, var(--popsy-magenta) 0%, var(--popsy-dark) 100%); }
+    .spinner { border: 3px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; width: 18px; height: 18px; animation: spin 0.7s linear infinite; display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="text-gray-800 min-h-screen flex flex-col">
+
+  <header class="bg-popsy-header text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img src="https://lh3.googleusercontent.com/d/1oZTPeSXKVmfqFmtTw04FYkvfmgnZMWb-" alt="Distrito Costa Sur" class="w-12 h-12 rounded-xl object-cover bg-white shadow-sm border border-white/30 shrink-0" />
+        <div>
+          <h1 class="text-lg font-bold leading-tight">Distrito Costa Sur — Álbum Fotográfico v2.0</h1>
+          <p class="text-xs text-pink-100">Montería y Sincelejo · Marca Exclusiva · Cámara HD · Lotes .ZIP</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="abrirGuiaModal()" class="text-xs bg-white/15 hover:bg-white/25 text-white font-semibold px-3 py-1.5 rounded-lg border border-white/30">Guía de fotos</button>
+        <div class="flex items-center gap-2" id="headerActions" style="display:none;">
+          <span id="badgeRol" class="text-xs font-semibold bg-white/20 px-3 py-1 rounded-full"></span>
+          <button onclick="cerrarSesion()" class="text-xs bg-white text-[#6D0C37] font-semibold px-3 py-1.5 rounded-lg hover:bg-pink-50">Salir</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white"></div>
+
+  <!-- MODAL PREVISUALIZACIÓN -->
+  <div id="modalPreview" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this)cerrarPreview()">
+    <div class="bg-white rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 bg-[#6D0C37] text-white flex items-center justify-between gap-2">
+        <div>
+          <div id="previewTitulo" class="text-sm font-bold"></div>
+          <div id="previewMeta" class="text-[11px] text-pink-100"></div>
+        </div>
+        <button onclick="cerrarPreview()" class="text-xs bg-white/20 px-3 py-1 rounded-lg font-semibold">Cerrar</button>
+      </div>
+      <div class="bg-gray-950 flex items-center justify-center p-4 min-h-[320px] max-h-[70vh] overflow-auto">
+        <img id="previewImagenGrande" class="max-h-[62vh] w-auto object-contain rounded" />
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL GUÍA -->
+  <div id="modalGuia" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center p-4" onclick="if(event.target===this)cerrarGuiaModal()">
+    <div class="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-popsy-header text-white flex items-center justify-between">
+        <h3 class="font-bold text-base">5 Reglas Oficiales de Toma de Fotos</h3>
+        <button onclick="cerrarGuiaModal()" class="text-xs bg-white/20 px-3 py-1 rounded-lg font-semibold">Cerrar</button>
+      </div>
+      <div class="p-5 text-sm">
+        <ol class="list-decimal pl-5 space-y-2 text-gray-700">
+          <li><strong>Aviso noche - Frente</strong> (obligatoria, nocturna horizontal).</li>
+          <li><strong>Aviso noche - Lateral 1</strong> (obligatoria, nocturna horizontal).</li>
+          <li><strong>Aviso noche - Lateral 2</strong> (obligatoria, nocturna horizontal).</li>
+          <li><strong>Zona experiencia (sillas unicolor)</strong> (opcional, mesas limpias y sillas de un solo color).</li>
+          <li><strong>Parque infantil</strong> (opcional, completo y despejado).</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL REVISIÓN PREVIA ANTES DE SUBIR -->
+  <div id="modalRevision" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl space-y-4 p-5">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-[#6D0C37]">Revisión previa de evidencia</h3>
+        <button onclick="cerrarRevision()" class="text-xs bg-gray-100 px-3 py-1 rounded-lg font-semibold">Descartar</button>
+      </div>
+      <div class="bg-gray-950 rounded-xl p-3 flex items-center justify-center min-h-[240px]">
+        <img id="revImg" class="max-h-[45vh] object-contain rounded transition-transform" />
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div>
+          <label class="font-semibold text-gray-600">Marca exclusiva</label>
+          <select id="revMarca" onchange="renderRevision()" class="w-full border rounded-lg px-2.5 py-2 mt-1">
+            <option value="POPSY">Solo Popsy (#C8105E)</option>
+            <option value="JUAN_VALDEZ">Solo Juan Valdez (#9A3412)</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-semibold text-gray-600">Ranura</label>
+          <select id="revRanura" class="w-full border rounded-lg px-2.5 py-2 mt-1"></select>
+        </div>
+        <div>
+          <label class="font-semibold text-gray-600">Rotación</label>
+          <select id="revRotacion" onchange="renderRevision()" class="w-full border rounded-lg px-2.5 py-2 mt-1">
+            <option value="0">0°</option>
+            <option value="90">90°</option>
+            <option value="180">180°</option>
+            <option value="270">270°</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <label class="text-xs font-semibold text-gray-700 flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" id="revBrillo" onchange="renderRevision()" class="accent-[#C8105E]" />
+          Aclarar brillo nocturno
+        </label>
+        <div class="flex gap-2">
+          <button onclick="repetirCamaraRevision()" class="border border-[#C8105E] text-[#C8105E] px-4 py-2 rounded-lg text-xs font-semibold">Repetir cámara</button>
+          <button onclick="confirmarSubidaRevision()" id="btnConfirmarRevision" class="btn-popsy px-5 py-2 rounded-lg text-xs font-bold">Confirmar y subir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGIN -->
+  <main id="viewLogin" class="flex-1 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-pink-100 w-full max-w-md overflow-hidden">
+      <div class="p-6 text-center bg-[#FDF2F6] border-b border-pink-100 flex flex-col items-center">
+        <img src="https://lh3.googleusercontent.com/d/1oZTPeSXKVmfqFmtTw04FYkvfmgnZMWb-" alt="Ícono" class="w-20 h-20 rounded-2xl object-cover shadow-md border border-pink-200 mb-3" />
+        <h2 class="text-xl font-bold text-[#6D0C37]">Ingreso por Rol</h2>
+        <p class="text-xs text-gray-600 mt-1">Distrito Costa Sur · Plazo: días 1 al 5</p>
+      </div>
+      <div class="grid grid-cols-2 border-b border-gray-200 text-sm font-semibold">
+        <button id="tabLider" onclick="seleccionarRolLogin('LIDER')" class="py-3 text-[#C8105E] border-b-2 border-[#C8105E] bg-white">Líder de Punto</button>
+        <button id="tabAdmin" onclick="seleccionarRolLogin('ADMIN')" class="py-3 text-gray-500 bg-gray-50">Administrador</button>
+      </div>
+      <form onsubmit="ejecutarLogin(event)" class="p-6 space-y-4">
+        <div id="grupoMarcaLogin">
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Marca del punto</label>
+          <select id="loginMarca" onchange="filtrarLoginPorMarca()" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+            <option value="TODAS">Todas (Popsy / Juan Valdez)</option>
+            <option value="POPSY">Solo Popsy</option>
+            <option value="JUAN_VALDEZ">Solo Juan Valdez</option>
+          </select>
+        </div>
+        <div id="grupoSelectPdv">
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Punto de Venta (PDV)</label>
+          <select id="loginPdv" class="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm outline-none">
+            <option value="">Cargando puntos...</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1" id="labelPin">PIN del PDV</label>
+          <input type="password" id="loginPin" inputmode="numeric" placeholder="••••" required class="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm tracking-widest outline-none" />
+        </div>
+        <button type="submit" id="btnLogin" class="w-full btn-popsy font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2">
+          <span>Ingresar</span>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- VISTA LÍDER -->
+  <main id="viewLider" class="hidden flex-1 max-w-4xl w-full mx-auto px-4 py-6 space-y-5">
+    <div class="bg-white rounded-2xl p-5 shadow-sm border border-pink-100 flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <span class="text-xs font-bold uppercase text-[#C8105E]" id="liderCiudad"></span>
+        <h2 class="text-2xl font-bold text-[#6D0C37]" id="liderNombrePdv"></h2>
+        <p class="text-xs text-gray-500 mt-0.5">Periodo: <strong id="liderPeriodo"></strong> · Líder: <span id="liderResponsable"></span></p>
+      </div>
+      <div class="flex flex-col items-end gap-1.5">
+        <div id="liderEstadoVentana" class="px-3 py-1.5 rounded-full text-xs font-bold"></div>
+        <span id="liderProgresoTexto" class="text-xs font-semibold text-[#6D0C37]">0 / 5 completadas</span>
+      </div>
+    </div>
+
+    <div class="w-full bg-pink-100 h-2.5 rounded-full overflow-hidden">
+      <div id="liderProgresoBarra" class="bg-[#C8105E] h-full transition-all duration-300" style="width:0%"></div>
+    </div>
+
+    <!-- CÁMARA HD 16:9 + CUADRÍCULA 3x3 + ZOOM + GPS -->
+    <div id="panelCamaraVivo" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between p-4">
+      <div class="flex items-center justify-between text-white gap-2">
+        <div>
+          <p class="text-xs text-pink-200 font-semibold uppercase" id="camaraRanuraTitulo"></p>
+          <p class="text-[11px] text-gray-300" id="camaraInstruccion"></p>
+          <p class="text-[11px] text-emerald-300 font-mono" id="estadoGPS">GPS: pendiente...</p>
+        </div>
+        <button type="button" onclick="detenerCamaraVivo()" class="bg-white/20 px-3 py-1.5 rounded-lg text-xs font-bold">Cerrar</button>
+      </div>
+
+      <div class="relative flex-1 flex items-center justify-center my-3 overflow-hidden rounded-xl bg-black">
+        <video id="videoCamara" autoplay playsinline class="max-h-full max-w-full object-contain"></video>
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="w-[92%] max-w-4xl aspect-video border-2 border-white/70 grid grid-cols-3 grid-rows-3">
+            <div class="border border-white/25"></div><div class="border border-white/25"></div><div class="border border-white/25"></div>
+            <div class="border border-white/25"></div><div class="border border-white/25"></div><div class="border border-white/25"></div>
+            <div class="border border-white/25"></div><div class="border border-white/25"></div><div class="border border-white/25"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-4 pb-2 text-white text-xs">
+        <label class="flex items-center gap-2">
+          Zoom
+          <input id="camZoom" type="range" min="1" max="3" step="0.1" value="1" oninput="aplicarZoomCamara(this.value)" class="accent-[#C8105E]" />
+        </label>
+        <button type="button" id="btnCapturarHD" onclick="capturarFotoConMarcaAgua()" class="btn-popsy px-6 py-3 rounded-full text-sm font-bold shadow-lg">
+          Tomar foto HD y estampar marca
+        </button>
+      </div>
+    </div>
+
+    <input type="file" id="liderFileOculto" accept="image/jpeg,image/png,image/webp" class="hidden" />
+    <div id="liderChecklist" class="space-y-3"></div>
+  </main>
+
+  <!-- VISTA ADMIN -->
+  <main id="viewAdmin" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-pink-100"><p class="text-xs text-gray-500">PDVs Activos</p><p class="text-2xl font-bold text-[#6D0C37]" id="kpiTotalPdv">0</p></div>
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-green-100"><p class="text-xs text-gray-500">Aprobadas</p><p class="text-2xl font-bold text-green-700" id="kpiAprobadas">0</p></div>
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-amber-100"><p class="text-xs text-gray-500">Pendientes</p><p class="text-2xl font-bold text-amber-600" id="kpiPendientes">0</p></div>
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-pink-200"><p class="text-xs text-gray-500">Diapositivas .pptx</p><p class="text-2xl font-bold text-[#C8105E]" id="kpiSeleccionadas">0</p></div>
+    </div>
+
+    <section id="bannerEmisionMensual" class="bg-[#FDF2F6] border border-pink-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <strong class="text-[#6D0C37]">Portada:</strong>
+        <input id="inputTituloPortada" type="text" value="DISTRITO COSTA SUR" class="border rounded-lg px-2.5 py-1 text-xs font-semibold bg-white" />
+        <span id="textoEmisionMensual" class="text-gray-700 text-xs">Verificando...</span>
+      </div>
+      <label class="text-xs font-semibold text-[#6D0C37] flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" id="chkReemitirMensual" class="accent-[#C8105E]" />
+        Permitir reemitir (excepción)
+      </label>
+    </section>
+
+    <section class="bg-white rounded-2xl p-5 shadow-sm border border-pink-200 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-lg text-[#6D0C37]">Carga en Lote (.ZIP o Fotos) con IA</h3>
+        <span class="text-xs text-gray-500" id="iaEstadoTexto">Esperando archivo .zip o fotos...</span>
+      </div>
+      <label id="dropZoneIA" class="block border-2 border-dashed border-pink-300 bg-[#FDF2F6]/60 hover:bg-[#FDF2F6] rounded-xl p-5 text-center cursor-pointer transition">
+        <input type="file" id="iaBatchInput" accept=".zip,image/jpeg,image/png,image/webp" multiple class="hidden" />
+        <p class="text-sm font-semibold text-[#6D0C37]">Arrastra uno o varios archivos .ZIP (o fotos sueltas) aquí</p>
+        <p class="text-xs text-gray-500 mt-1">Previsualiza en grande, ajusta PDV/ranura/ángulo y genera el .pptx</p>
+      </label>
+      <div id="iaBatchLista" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="text-xs text-gray-600" id="iaResumenContador">0 fotos en lote</span>
+          <label class="text-xs font-semibold text-[#6D0C37] flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" id="chkUnaPorAngulo" checked class="accent-[#C8105E]" />
+            Escoger 1 foto por ángulo/ranura
+          </label>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="procesarYAprobarLoteIA()" id="btnAprobarLoteIA" disabled class="btn-popsy disabled:opacity-40 px-4 py-2 rounded-lg text-sm font-semibold">Procesar y Aprobar Lote</button>
+          <button onclick="generarPresentacionPPTX()" id="btnPPTX_IA" class="border-2 border-[#C8105E] text-[#C8105E] hover:bg-pink-50 px-4 py-2 rounded-lg text-sm font-bold">Emitir .pptx (<span id="countBtnPptx">0</span>)</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-xl p-4 shadow-sm border border-gray-200 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-sm text-[#6D0C37]">1. Selecciona los puntos (PDVs) a incluir</h3>
+        <div class="flex gap-2">
+          <button onclick="seleccionarTodosPdvsPptx(true)" class="border border-[#C8105E] text-[#C8105E] px-2.5 py-1 rounded-lg text-xs font-semibold">Marcar todos</button>
+          <button onclick="seleccionarTodosPdvsPptx(false)" class="border border-gray-300 text-gray-600 px-2.5 py-1 rounded-lg text-xs font-semibold">Limpiar puntos</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-[#FDF2F6] text-[#6D0C37] text-xs uppercase">
+            <tr>
+              <th class="px-3 py-2 text-center w-12">PPTX</th>
+              <th class="px-3 py-2">Código</th>
+              <th class="px-3 py-2">Punto de Venta</th>
+              <th class="px-3 py-2">Marca</th>
+              <th class="px-3 py-2 text-center">Aprobadas</th>
+              <th class="px-3 py-2 text-center">Pendientes</th>
+              <th class="px-3 py-2 text-center">No aplica</th>
+            </tr>
+          </thead>
+          <tbody id="adminTablaPdvs" class="divide-y divide-gray-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border">
+      <div class="flex gap-2 flex-wrap">
+        <select id="adminFiltroPdv" onchange="renderAdmin()" class="border rounded-lg px-3 py-1.5 text-sm"><option value="TODOS">Todos los PDV</option></select>
+        <select id="adminFiltroEstado" onchange="renderAdmin()" class="border rounded-lg px-3 py-1.5 text-sm">
+          <option value="TODOS">Todos los estados</option>
+          <option value="APROBADA">Aprobadas</option>
+          <option value="PENDIENTE">Pendientes</option>
+          <option value="DEVUELTA">Devueltas</option>
+        </select>
+        <button onclick="refrescarDatosAdmin()" class="border px-3 py-1.5 rounded-lg text-xs font-semibold">Actualizar</button>
+      </div>
+    </div>
+    <div id="adminGaleria" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+  </main>
+
+  <script>
+    const RANURAS = [
+      'Aviso noche - Frente',
+      'Aviso noche - Lateral 1',
+      'Aviso noche - Lateral 2',
+      'Zona experiencia (sillas unicolor)',
+      'Parque infantil',
+      'Evidencia adicional'
+    ];
+
+    const PASOS_LIDER = [
+      { ranura: 'Aviso noche - Frente', obligatoria: true, desc: 'Obligatoria, nocturna horizontal del aviso frontal.' },
+      { ranura: 'Aviso noche - Lateral 1', obligatoria: true, desc: 'Obligatoria, nocturna horizontal cara lateral 1.' },
+      { ranura: 'Aviso noche - Lateral 2', obligatoria: true, desc: 'Obligatoria, nocturna horizontal cara lateral 2.' },
+      { ranura: 'Zona experiencia (sillas unicolor)', obligatoria: false, desc: 'Opcional, mesas limpias y sillas de un solo color.' },
+      { ranura: 'Parque infantil', obligatoria: false, desc: 'Opcional, completo y despejado.' }
+    ];
+
+    let state = {
+      rolLogin: 'LIDER', rol: null, pin: '', pdv: null, pdvsCatalogo: [], pdvs: [], fotos: [],
+      loteIA: [], pdvsSeleccionados: new Set(), fotosSeleccionadas: new Set(),
+      periodo: '', ventanaAbierta: true, emisionMensual: null,
+      config: { tituloPortadaDefault: 'DISTRITO COSTA SUR', modoEstrictoHorizontal: true, permitirEliminarLider: true },
+      streamCamara: null, trackCamara: null, gpsMeta: { gps: '', plusCode: '', precisionM: '' },
+      revisionData: null
+    };
+
+    let ranuraActiva = '';
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('revRanura').innerHTML = RANURAS.map(r => `<option value="${r}">${r}</option>`).join('');
+      google.script.run.withSuccessHandler(lista => {
+        state.pdvsCatalogo = lista || [];
+        filtrarLoginPorMarca();
+      }).obtenerListaPdvsPublica();
+
+      const inputIA = document.getElementById('iaBatchInput');
+      const dropIA = document.getElementById('dropZoneIA');
+      inputIA.addEventListener('change', e => agregarLoteIA(e.target.files));
+      dropIA.addEventListener('dragover', e => { e.preventDefault(); dropIA.classList.add('border-[#C8105E]'); });
+      dropIA.addEventListener('dragleave', () => dropIA.classList.remove('border-[#C8105E]'));
+      dropIA.addEventListener('drop', e => { e.preventDefault(); dropIA.classList.remove('border-[#C8105E]'); agregarLoteIA(e.dataTransfer.files); });
+      document.getElementById('chkUnaPorAngulo').addEventListener('change', actualizarContadores);
+    });
+
+    function filtrarLoginPorMarca() {
+      const marca = document.getElementById('loginMarca').value;
+      const lista = state.pdvsCatalogo.filter(p => marca === 'TODAS' || p.marca === marca);
+      const sel = document.getElementById('loginPdv');
+      sel.innerHTML = '<option value="">-- Selecciona tu PDV --</option>' +
+        lista.map(p => `<option value="${p.codigo_pdv}">${p.codigo_pdv} — ${p.nombre_pdv}</option>`).join('');
+    }
+
+    function abrirPreview(src, titulo, meta) {
+      document.getElementById('previewImagenGrande').src = src;
+      document.getElementById('previewTitulo').textContent = titulo || 'Previsualización';
+      document.getElementById('previewMeta').textContent = meta || '';
+      document.getElementById('modalPreview').classList.remove('hidden');
+    }
+    function cerrarPreview() { document.getElementById('modalPreview').classList.add('hidden'); }
+    function abrirGuiaModal() { document.getElementById('modalGuia').classList.remove('hidden'); }
+    function cerrarGuiaModal() { document.getElementById('modalGuia').classList.add('hidden'); }
+
+    function toast(msg, esError = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white ${esError ? 'bg-red-600' : 'bg-[#6D0C37]'}`;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 4500);
+    }
+
+    function seleccionarRolLogin(rol) {
+      state.rolLogin = rol;
+      const esLider = rol === 'LIDER';
+      document.getElementById('tabLider').className = esLider ? 'py-3 text-[#C8105E] border-b-2 border-[#C8105E] bg-white' : 'py-3 text-gray-500 bg-gray-50';
+      document.getElementById('tabAdmin').className = !esLider ? 'py-3 text-[#C8105E] border-b-2 border-[#C8105E] bg-white' : 'py-3 text-gray-500 bg-gray-50';
+      document.getElementById('grupoMarcaLogin').style.display = esLider ? 'block' : 'none';
+      document.getElementById('grupoSelectPdv').style.display = esLider ? 'block' : 'none';
+      document.getElementById('labelPin').textContent = esLider ? 'PIN del PDV' : 'PIN Maestro de Administrador';
+      document.getElementById('loginPin').value = '';
+    }
+
+    function ejecutarLogin(e) {
+      e.preventDefault();
+      const rol = state.rolLogin;
+      const codigoPdv = document.getElementById('loginPdv').value;
+      const pin = document.getElementById('loginPin').value.trim();
+      if (rol === 'LIDER' && !codigoPdv) return toast('Selecciona tu PDV.', true);
+      const btn = document.getElementById('btnLogin');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Validando...';
+
+      google.script.run.withSuccessHandler(res => {
+        btn.disabled = false; btn.innerHTML = '<span>Ingresar</span>';
+        state.rol = res.rol; state.pin = pin; state.periodo = res.periodo;
+        state.ventanaAbierta = res.ventanaAbierta; state.fotos = res.fotos || [];
+        if (res.config) state.config = res.config;
+        document.getElementById('inputTituloPortada').value = state.config.tituloPortadaDefault || 'DISTRITO COSTA SUR';
+        document.getElementById('viewLogin').classList.add('hidden');
+        document.getElementById('headerActions').style.display = 'flex';
+        if (res.rol === 'LIDER') {
+          state.pdv = res.pdv;
+          document.getElementById('badgeRol').textContent = `Líder: ${res.pdv.codigo_pdv} · ${res.pdv.marca}`;
+          document.getElementById('viewLider').classList.remove('hidden');
+          renderLider();
+        } else {
+          state.pdvs = res.pdvs || [];
+          const activos = state.pdvs.filter(p => p.activo === 'SI');
+          state.pdvsSeleccionados = new Set(activos.map(p => p.codigo_pdv));
+          state.fotosSeleccionadas = new Set(state.fotos.filter(f => f.estado === 'APROBADA' && f.drive_file_id).map(f => f.id_registro));
+          document.getElementById('badgeRol').textContent = 'ADMIN · ' + res.periodo;
+          document.getElementById('viewAdmin').classList.remove('hidden');
+          poblarFiltroPdv(); renderAdmin(); actualizarEstadoEmisionUI();
+        }
+      }).withFailureHandler(err => {
+        btn.disabled = false; btn.innerHTML = '<span>Ingresar</span>';
+        toast(err.message, true);
+      }).iniciarSesion(rol, codigoPdv, pin);
+    }
+
+    function actualizarEstadoEmisionUI() {
+      google.script.run.withSuccessHandler(info => {
+        state.emisionMensual = info;
+        const el = document.getElementById('textoEmisionMensual');
+        el.innerHTML = info.yaEmitida && info.detalle
+          ? `Ya emitida: <strong>${info.detalle.archivo}</strong> · <a href="${info.detalle.url}" target="_blank" class="underline text-[#C8105E]">Drive</a>`
+          : `Pendiente: <strong>${info.titulo}.pptx</strong>`;
+      }).estadoEmisionMensual(state.pin);
+    }
+
+    function cerrarSesion() {
+      detenerCamaraVivo();
+      state.rol = null; state.pin = ''; state.fotos = []; state.loteIA = [];
+      document.getElementById('viewLider').classList.add('hidden');
+      document.getElementById('viewAdmin').classList.add('hidden');
+      document.getElementById('headerActions').style.display = 'none';
+      document.getElementById('viewLogin').classList.remove('hidden');
+    }
+
+    function generarCodigoFoto14(marca, pdvCod) {
+      const pref = marca === 'JUAN_VALDEZ' ? 'JV' : 'PY';
+      const rnd = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6).padEnd(6, 'X');
+      return `${pref}-${String(pdvCod || 'PDV').slice(0, 4)}-${rnd}`.slice(0, 14);
+    }
+
+    function calcularPlusCodeCorto(lat, lng) {
+      return `${Number(lat).toFixed(2).replace('.', '')}+${Number(lng).toFixed(2).replace('.', '')}`;
+    }
+
+    function renderLider() {
+      const p = state.pdv;
+      document.getElementById('liderCiudad').textContent = `${p.ciudad} · ${p.marca === 'JUAN_VALDEZ' ? 'Juan Valdez' : 'Popsy'}`;
+      document.getElementById('liderNombrePdv').textContent = `${p.codigo_pdv} — ${p.nombre_pdv}`;
+      document.getElementById('liderPeriodo').textContent = state.periodo;
+      document.getElementById('liderResponsable').textContent = p.lider || 'Por asignar';
+
+      const win = document.getElementById('liderEstadoVentana');
+      win.textContent = state.ventanaAbierta ? 'Ventana ABIERTA' : 'Ventana CERRADA';
+      win.className = state.ventanaAbierta ? 'px-3 py-1.5 rounded-full text-xs font-bold bg-green-100 text-green-800' : 'px-3 py-1.5 rounded-full text-xs font-bold bg-red-100 text-red-800';
+
+      let completadas = 0;
+
+      document.getElementById('liderChecklist').innerHTML = PASOS_LIDER.map((paso, idx) => {
+        const registros = state.fotos.filter(f => f.ranura === paso.ranura);
+        const ultima = registros.length ? registros[registros.length - 1] : null;
+        if (ultima && ultima.estado !== 'DEVUELTA') completadas++;
+
+        const estado = ultima ? String(ultima.estado).toUpperCase() : 'VACIO';
+        const esAprobada = estado === 'APROBADA';
+        const puedeNoAplica = !paso.obligatoria && (estado === 'VACIO' || estado === 'DEVUELTA');
+        const puedeEliminar = ultima && state.config.permitirEliminarLider && ['PENDIENTE', 'DEVUELTA', 'NO_APLICA'].includes(estado);
+
+        const badgeEstado = esAprobada
+          ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-800">Evidencia aprobada</span>'
+          : estado === 'NO_APLICA'
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">No aplica</span>'
+            : estado === 'DEVUELTA'
+              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800">! Devuelta</span>'
+              : estado === 'PENDIENTE'
+                ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">PENDIENTE</span>'
+                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-600">Pendiente</span>';
+
+        const deshabilitado = (!state.ventanaAbierta || esAprobada) ? 'disabled opacity-40' : '';
+
+        return `
+          <div class="bg-white rounded-2xl p-4 shadow-sm border ${esAprobada ? 'border-green-300' : 'border-pink-100'} flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+            <div class="flex items-start gap-3 flex-1 min-w-0">
+              <div class="w-8 h-8 rounded-full ${ultima && estado !== 'DEVUELTA' ? 'bg-green-600 text-white' : 'bg-[#FDF2F6] text-[#C8105E]'} font-bold text-sm flex items-center justify-center shrink-0">
+                ${ultima && estado !== 'DEVUELTA' ? '✓' : (idx + 1)}
+              </div>
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h4 class="font-bold text-sm text-[#6D0C37]">${paso.ranura}</h4>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${paso.obligatoria ? 'bg-pink-100 text-[#C8105E]' : 'bg-gray-100 text-gray-600'}">${paso.obligatoria ? 'Obligatoria' : 'Opcional'}</span>
+                  ${badgeEstado}
+                </div>
+                <p class="text-xs text-gray-500">${paso.desc}</p>
+                ${ultima && ultima.codigo_verificacion ? `<p class="text-[11px] font-mono text-[#6D0C37]">Código: ${ultima.codigo_verificacion}</p>` : ''}
+                ${ultima && ultima.observacion_admin ? `<p class="text-xs text-red-700 bg-red-50 px-2 py-1 rounded">${ultima.observacion_admin}</p>` : ''}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0 justify-end">
+              ${ultima && ultima.drive_url ? `<img src="${ultima.drive_url}" onclick="abrirPreview(this.src, '${p.codigo_pdv} · ${paso.ranura}', '${ultima.fecha_subida}')" class="w-16 h-12 object-cover rounded-lg border cursor-pointer" />` : ''}
+              ${!esAprobada ? `
+                <button type="button" ${deshabilitado} onclick="abrirCamaraParaRanura('${paso.ranura}')" class="btn-popsy px-3 py-2 rounded-lg text-xs font-semibold">Abrir cámara</button>
+                <button type="button" ${deshabilitado} onclick="elegirArchivoParaRanura('${paso.ranura}')" class="border border-[#C8105E] text-[#C8105E] px-3 py-2 rounded-lg text-xs font-semibold">Subir foto</button>
+              ` : ''}
+              ${puedeNoAplica ? `<button type="button" ${deshabilitado} onclick="marcarRanuraNoAplica('${paso.ranura}')" class="border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-xs font-semibold">No aplica</button>` : ''}
+              ${puedeEliminar ? `<button type="button" onclick="eliminarRegistroLider('${ultima.id_registro}')" class="border border-red-300 text-red-700 px-3 py-2 rounded-lg text-xs font-semibold">Eliminar</button>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+
+      document.getElementById('liderProgresoTexto').textContent = `${completadas} / ${PASOS_LIDER.length} completadas`;
+      document.getElementById('liderProgresoBarra').style.width = `${Math.round((completadas / PASOS_LIDER.length) * 100)}%`;
+    }
+
+    function eliminarRegistroLider(idRegistro) {
+      if (!confirm('¿Eliminar este registro?')) return;
+      google.script.run.withSuccessHandler(() => {
+        toast('Registro eliminado.');
+        google.script.run.withSuccessHandler(res => { state.fotos = res.fotos || []; renderLider(); })
+          .iniciarSesion('LIDER', state.pdv.codigo_pdv, state.pin);
+      }).withFailureHandler(err => toast(err.message, true))
+        .eliminarFoto({ rol: 'LIDER', codigo_pdv: state.pdv.codigo_pdv, pin: state.pin, id_registro: idRegistro });
+    }
+
+    function marcarRanuraNoAplica(ranura) {
+      google.script.run.withSuccessHandler(() => {
+        toast(`"${ranura}" marcada como No aplica.`);
+        google.script.run.withSuccessHandler(res => { state.fotos = res.fotos || []; renderLider(); })
+          .iniciarSesion('LIDER', state.pdv.codigo_pdv, state.pin);
+      }).withFailureHandler(err => toast(err.message, true))
+        .marcarNoAplica({ rol: 'LIDER', codigo_pdv: state.pdv.codigo_pdv, pin: state.pin, ranura, marca: state.pdv.marca, origen_app: 'WEB' });
+    }
+
+    function elegirArchivoParaRanura(ranura) {
+      ranuraActiva = ranura;
+      const input = document.getElementById('liderFileOculto');
+      input.value = '';
+      input.onchange = e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            if (state.config.modoEstrictoHorizontal && img.height >= img.width) {
+              return toast('Protocolo rechazado: la foto debe ser horizontal.', true);
+            }
+            abrirRevisionConImagen(ev.target.result, img.width, img.height, ranura, state.pdv.marca, false);
+          };
+          img.src = ev.target.result;
+        };
+        r.readAsDataURL(file);
+      };
+      input.click();
+    }
+
+    async function abrirCamaraParaRanura(ranura) {
+      ranuraActiva = ranura;
+      const paso = PASOS_LIDER.find(x => x.ranura === ranura);
+      document.getElementById('camaraRanuraTitulo').textContent = ranura;
+      document.getElementById('camaraInstruccion').textContent = paso ? paso.desc : '';
+      document.getElementById('panelCamaraVivo').classList.remove('hidden');
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const lat = pos.coords.latitude.toFixed(5);
+          const lng = pos.coords.longitude.toFixed(5);
+          const acc = Math.round(pos.coords.accuracy || 0);
+          state.gpsMeta = { gps: `${lat},${lng}`, plusCode: calcularPlusCodeCorto(lat, lng), precisionM: `±${acc}m` };
+          document.getElementById('estadoGPS').textContent = `GPS: ${state.gpsMeta.gps} · ${state.gpsMeta.plusCode} · ${state.gpsMeta.precisionM}`;
+        }, () => {
+          document.getElementById('estadoGPS').textContent = 'GPS no disponible';
+        }, { enableHighAccuracy: true, timeout: 8000 });
+      }
+
+      try {
+        state.streamCamara = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 2160 } },
+          audio: false
+        });
+        const video = document.getElementById('videoCamara');
+        video.srcObject = state.streamCamara;
+        state.trackCamara = state.streamCamara.getVideoTracks()[0];
+        const caps = state.trackCamara.getCapabilities ? state.trackCamara.getCapabilities() : {};
+        if (caps.focusMode && caps.focusMode.includes('continuous')) {
+          state.trackCamara.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        }
+      } catch (err) {
+        detenerCamaraVivo();
+        toast('No se pudo abrir la cámara: ' + err.message, true);
+      }
+    }
+
+    function aplicarZoomCamara(val) {
+      if (!state.trackCamara || !state.trackCamara.getCapabilities) return;
+      const caps = state.trackCamara.getCapabilities();
+      if (caps.zoom) {
+        const z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, Number(val)));
+        state.trackCamara.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+      }
+    }
+
+    function detenerCamaraVivo() {
+      if (state.streamCamara) {
+        state.streamCamara.getTracks().forEach(t => t.stop());
+        state.streamCamara = null;
+        state.trackCamara = null;
+      }
+      document.getElementById('panelCamaraVivo').classList.add('hidden');
+    }
+
+    async function capturarFotoConMarcaAgua() {
+      const btn = document.getElementById('btnCapturarHD');
+      btn.disabled = true;
+      try {
+        let bmpOrVid, w, h;
+        if (typeof ImageCapture !== 'undefined' && state.trackCamara) {
+          const blob = await new ImageCapture(state.trackCamara).takePhoto();
+          bmpOrVid = await createImageBitmap(blob);
+          w = bmpOrVid.width; h = bmpOrVid.height;
+        } else {
+          const video = document.getElementById('videoCamara');
+          bmpOrVid = video; w = video.videoWidth; h = video.videoHeight;
+        }
+        detenerCamaraVivo();
+        const marca = state.pdv.marca;
+        const estampada = estamparMarcaAguaCanvas(bmpOrVid, w, h, marca, ranuraActiva);
+        abrirRevisionConImagen(estampada.dataUri, estampada.width, estampada.height, ranuraActiva, marca, true, estampada.codigoVer);
+      } catch (err) {
+        toast('Error al capturar: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function estamparMarcaAguaCanvas(source, width, height, marca, ranura) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(source, 0, 0, width, height);
+
+      const esJV = marca === 'JUAN_VALDEZ';
+      const colorMarca = esJV ? '#9A3412' : '#C8105E';
+      const tituloMarca = esJV ? 'JUAN VALDEZ' : 'POPSY';
+      const ahora = new Date();
+      const hora24 = ahora.toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false });
+      const fechaDia = ahora.toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'short', year: 'numeric', weekday: 'short' });
+      const pdvCod = state.pdv ? state.pdv.codigo_pdv : 'ADMIN';
+      const dir = (state.pdv && state.pdv.direccion_oficial) || (state.pdv && state.pdv.nombre_pdv) || 'Montería';
+      const cp = (state.pdv && state.pdv.codigo_postal) || '230001';
+      const plus = state.gpsMeta.plusCode || 'S/N';
+      const prec = state.gpsMeta.precisionM || '±0m';
+      const codigoVer = generarCodigoFoto14(marca, pdvCod);
+
+      const barH = Math.max(96, Math.round(height * 0.17));
+      ctx.fillStyle = 'rgba(17, 24, 39, 0.88)';
+      ctx.fillRect(0, height - barH, width, barH);
+      ctx.fillStyle = colorMarca;
+      ctx.fillRect(0, height - barH, Math.max(12, Math.round(width * 0.015)), barH);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${Math.max(22, Math.round(barH * 0.34))}px sans-serif`;
+      ctx.fillText(hora24, 24, height - barH + Math.round(barH * 0.42));
+
+      ctx.font = `bold ${Math.max(13, Math.round(barH * 0.17))}px sans-serif`;
+      ctx.fillText(`${tituloMarca} · ${fechaDia} · ${ranura}`, Math.round(width * 0.14), height - barH + Math.round(barH * 0.34));
+      ctx.font = `${Math.max(12, Math.round(barH * 0.15))}px monospace`;
+      ctx.fillText(`${dir} · CP ${cp} · ${plus} · ${prec}`, Math.round(width * 0.14), height - barH + Math.round(barH * 0.62));
+      ctx.fillText(`Código de Foto (${tituloMarca}): ${codigoVer}`, Math.round(width * 0.14), height - barH + Math.round(barH * 0.88));
+
+      return { dataUri: canvas.toDataURL('image/jpeg', 0.92), width, height, codigoVer };
+    }
+
+    function abrirRevisionConImagen(dataUri, width, height, ranura, marca, yaEstampada, codigoVer) {
+      state.revisionData = { dataUri, width, height, yaEstampada, codigoVer: codigoVer || generarCodigoFoto14(marca, state.pdv.codigo_pdv) };
+      document.getElementById('revMarca').value = marca || 'POPSY';
+      document.getElementById('revRanura').value = ranura || 'Aviso noche - Frente';
+      document.getElementById('revRotacion').value = '0';
+      document.getElementById('revBrillo').checked = false;
+      renderRevision();
+      document.getElementById('modalRevision').classList.remove('hidden');
+    }
+
+    function renderRevision() {
+      if (!state.revisionData) return;
+      const rot = Number(document.getElementById('revRotacion').value || 0);
+      const brillo = document.getElementById('revBrillo').checked ? 'brightness(1.25) contrast(1.08)' : 'none';
+      const img = document.getElementById('revImg');
+      img.src = state.revisionData.dataUri;
+      img.style.transform = `rotate(${rot}deg)`;
+      img.style.filter = brillo;
+    }
+
+    function cerrarRevision() {
+      state.revisionData = null;
+      document.getElementById('modalRevision').classList.add('hidden');
+    }
+
+    function repetirCamaraRevision() {
+      const r = document.getElementById('revRanura').value;
+      cerrarRevision();
+      abrirCamaraParaRanura(r);
+    }
+
+    function confirmarSubidaRevision() {
+      if (!state.revisionData) return;
+      const btn = document.getElementById('btnConfirmarRevision');
+      btn.disabled = true;
+      const marca = document.getElementById('revMarca').value;
+      const ranura = document.getElementById('revRanura').value;
+      const rot = Number(document.getElementById('revRotacion').value || 0);
+
+      google.script.run.withSuccessHandler(() => {
+        btn.disabled = false;
+        cerrarRevision();
+        toast('Evidencia subida correctamente.');
+        google.script.run.withSuccessHandler(res => { state.fotos = res.fotos || []; renderLider(); })
+          .iniciarSesion('LIDER', state.pdv.codigo_pdv, state.pin);
+      }).withFailureHandler(err => {
+        btn.disabled = false;
+        toast(err.message, true);
+      }).subirFoto({
+        rol: 'LIDER',
+        codigo_pdv: state.pdv.codigo_pdv,
+        pin: state.pin,
+        ranura,
+        marca,
+        rotacion_deg: rot,
+        codigo_verificacion: state.revisionData.codigoVer,
+        gps: state.gpsMeta.gps,
+        plus_code: state.gpsMeta.plusCode,
+        precision_gps_m: state.gpsMeta.precisionM,
+        origen_app: 'WEB',
+        base64: state.revisionData.dataUri,
+        mimeType: 'image/jpeg',
+        ancho_px: state.revisionData.width,
+        alto_px: state.revisionData.height
+      });
+    }
+
+    function detectarPdvPorNombreLocal(nombreArchivo) {
+      const n = String(nombreArchivo || '').toLowerCase();
+      const match = (state.pdvs || []).find(p => String(p.palabras_clave_ocr || '').split(',').some(k => k.trim() && n.includes(k.trim().toLowerCase())));
+      return match ? match.codigo_pdv : (state.pdvs[0] ? state.pdvs[0].codigo_pdv : '');
+    }
+
+    async function agregarLoteIA(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      const imagenesExtraidas = [];
+      for (const file of files) {
+        if (file.name.toLowerCase().endsWith('.zip') || file.type.includes('zip')) {
+          const zip = await JSZip.loadAsync(file);
+          const entries = Object.values(zip.files).filter(e => !e.dir && /\.(jpe?g|png|webp)$/i.test(e.name));
+          for (const entry of entries) {
+            const blob = await entry.async('blob');
+            const mime = entry.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+            imagenesExtraidas.push({ nombre: entry.name.split('/').pop(), dataUri: await blobToDataUri(blob, mime), mimeType: mime });
+          }
+        } else if (file.type.startsWith('image/')) {
+          imagenesExtraidas.push({ nombre: file.name, dataUri: await blobToDataUri(file, file.type), mimeType: file.type });
+        }
+      }
+      imagenesExtraidas.forEach(imgObj => {
+        const img = new Image();
+        img.onload = () => {
+          const item = {
+            id: 'IA-' + Math.random().toString(36).slice(2, 8),
+            nombre: imgObj.nombre, base64: imgObj.dataUri, mimeType: imgObj.mimeType,
+            ancho_px: img.width, alto_px: img.height,
+            codigo_pdv: detectarPdvPorNombreLocal(imgObj.nombre),
+            ranura: 'Aviso noche - Frente', rotacion_deg: img.height > img.width ? 90 : 0,
+            confianza: 0, marca_agua: 'Analizando...', analizando: true
+          };
+          state.loteIA.push(item); renderLoteIA();
+          google.script.run.withSuccessHandler(diag => {
+            item.codigo_pdv = diag.codigo_pdv || item.codigo_pdv;
+            item.ranura = diag.ranura || item.ranura;
+            item.rotacion_deg = Number(diag.rotacion_deg || 0);
+            item.confianza = diag.confianza || 85;
+            item.marca_agua = diag.marca_agua || 'Detectada';
+            item.analizando = false; renderLoteIA();
+          }).withFailureHandler(() => { item.marca_agua = 'Respaldo local'; item.analizando = false; renderLoteIA(); })
+            .analizarFotoConIA(state.pin, item.base64, item.mimeType, item.ancho_px, item.alto_px);
+        };
+        img.src = imgObj.dataUri;
+      });
+    }
+
+    function blobToDataUri(blob, mime) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        r.readAsDataURL(new Blob([blob], { type: mime }));
+      });
+    }
+
+    function renderLoteIA() {
+      const activos = state.pdvs.filter(p => p.activo === 'SI');
+      const listos = state.loteIA.filter(i => !i.analizando).length;
+      document.getElementById('iaResumenContador').textContent = `${state.loteIA.length} foto(s) en lote · ${listos} analizadas`;
+      document.getElementById('btnAprobarLoteIA').disabled = listos === 0;
+      document.getElementById('iaBatchLista').innerHTML = state.loteIA.map((item, idx) => `
+        <div class="flex gap-3 bg-gray-50 border rounded-xl p-3 items-center">
+          <img src="${item.base64}" onclick="abrirPreview(this.src, '${item.nombre}', '${item.marca_agua}')" style="transform: rotate(${item.rotacion_deg}deg);" class="w-24 h-16 object-cover rounded border bg-white shrink-0 cursor-pointer" />
+          <div class="flex-1 min-w-0 space-y-1.5 text-xs">
+            <div class="flex justify-between gap-2"><span class="font-bold text-[#6D0C37] truncate">${item.nombre}</span><span class="px-2 py-0.5 rounded-full bg-green-100 text-green-800 font-bold">${item.analizando ? 'IA...' : (item.confianza + '%')}</span></div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <select onchange="state.loteIA[${idx}].codigo_pdv=this.value" class="border rounded px-1.5 py-1 bg-white">${activos.map(p => `<option value="${p.codigo_pdv}" ${p.codigo_pdv===item.codigo_pdv?'selected':''}>${p.codigo_pdv}</option>`).join('')}</select>
+              <select onchange="state.loteIA[${idx}].ranura=this.value" class="border rounded px-1.5 py-1 bg-white">${RANURAS.map(r => `<option value="${r}" ${r===item.ranura?'selected':''}>${r}</option>`).join('')}</select>
+              <select onchange="state.loteIA[${idx}].rotacion_deg=Number(this.value);renderLoteIA();" class="border rounded px-1.5 py-1 bg-white">${[0,90,180,270].map(a => `<option value="${a}" ${a===item.rotacion_deg?'selected':''}>${a}°</option>`).join('')}</select>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    function procesarYAprobarLoteIA() {
+      const listos = state.loteIA.filter(i => !i.analizando);
+      if (!listos.length) return;
+      const btn = document.getElementById('btnAprobarLoteIA'); btn.disabled = true;
+      let i = 0;
+      const next = () => {
+        if (i >= listos.length) { toast(`Lote aprobado: ${i} foto(s).`); state.loteIA = []; renderLoteIA(); refrescarDatosAdmin(); return; }
+        const item = listos[i];
+        google.script.run.withSuccessHandler(res => {
+          if (res && res.id_registro) { state.fotosSeleccionadas.add(res.id_registro); state.pdvsSeleccionados.add(item.codigo_pdv); }
+          i++; next();
+        }).withFailureHandler(() => { i++; next(); }).subirFoto({
+          rol: 'ADMIN', codigo_pdv: item.codigo_pdv, pin: state.pin, ranura: item.ranura, rotacion_deg: item.rotacion_deg,
+          origen_app: 'WEB', base64: item.base64, mimeType: item.mimeType, ancho_px: item.ancho_px, alto_px: item.alto_px
+        });
+      };
+      next();
+    }
+
+    function poblarFiltroPdv() {
+      const activos = state.pdvs.filter(p => p.activo === 'SI');
+      document.getElementById('adminFiltroPdv').innerHTML = '<option value="TODOS">Todos los PDV</option>' + activos.map(p => `<option value="${p.codigo_pdv}">${p.codigo_pdv} — ${p.nombre_pdv}</option>`).join('');
+    }
+
+    function refrescarDatosAdmin() {
+      google.script.run.withSuccessHandler(res => { state.pdvs = res.pdvs || []; state.fotos = res.fotos || []; renderAdmin(); actualizarEstadoEmisionUI(); })
+        .iniciarSesion('ADMIN', '', state.pin);
+    }
+
+    function togglePdvPptx(cod, chk) { chk ? state.pdvsSeleccionados.add(cod) : state.pdvsSeleccionados.delete(cod); actualizarContadores(); }
+    function seleccionarTodosPdvsPptx(m) {
+      const activos = state.pdvs.filter(p => p.activo === 'SI');
+      m ? activos.forEach(p => state.pdvsSeleccionados.add(p.codigo_pdv)) : state.pdvsSeleccionados.clear();
+      renderAdmin();
+    }
+    function toggleFotoPptx(id, chk) { chk ? state.fotosSeleccionadas.add(id) : state.fotosSeleccionadas.delete(id); actualizarContadores(); }
+
+    function seleccionarUnaPorAngulo(fotos) {
+      const mejor = new Map();
+      const score = f => (f.estado === 'APROBADA' ? 1e9 : 0) + (Number(f.ancho_px || 0) * Number(f.alto_px || 0));
+      for (const f of fotos) {
+        const k = `${f.codigo_pdv}::${String(f.ranura || '').trim().toLowerCase()}`;
+        if (!mejor.has(k) || score(f) > score(mejor.get(k))) mejor.set(k, f);
+      }
+      return Array.from(mejor.values());
+    }
+
+    function obtenerFotosParaPptx() {
+      const base = state.fotos.filter(f => f.estado !== 'NO_APLICA' && Boolean(f.drive_file_id) && state.pdvsSeleccionados.has(f.codigo_pdv) && state.fotosSeleccionadas.has(f.id_registro));
+      return document.getElementById('chkUnaPorAngulo').checked ? seleccionarUnaPorAngulo(base) : base;
+    }
+
+    function actualizarContadores() {
+      const n = obtenerFotosParaPptx().length;
+      document.getElementById('kpiSeleccionadas').textContent = n;
+      document.getElementById('countBtnPptx').textContent = n;
+    }
+
+    function renderAdmin() {
+      const activos = state.pdvs.filter(p => p.activo === 'SI');
+      document.getElementById('kpiTotalPdv').textContent = activos.length;
+      document.getElementById('kpiAprobadas').textContent = state.fotos.filter(f => f.estado === 'APROBADA').length;
+      document.getElementById('kpiPendientes').textContent = state.fotos.filter(f => f.estado === 'PENDIENTE').length;
+      actualizarContadores();
+
+      document.getElementById('adminTablaPdvs').innerHTML = activos.map(p => {
+        const fs = state.fotos.filter(f => f.codigo_pdv === p.codigo_pdv);
+        return `<tr>
+          <td class="px-3 py-2 text-center"><input type="checkbox" ${state.pdvsSeleccionados.has(p.codigo_pdv)?'checked':''} onchange="togglePdvPptx('${p.codigo_pdv}',this.checked)" class="w-4 h-4 accent-[#C8105E]" /></td>
+          <td class="px-3 py-2 font-bold text-[#6D0C37]">${p.codigo_pdv}</td>
+          <td class="px-3 py-2">${p.nombre_pdv}</td>
+          <td class="px-3 py-2">${p.marca}</td>
+          <td class="px-3 py-2 text-center font-bold text-green-700">${fs.filter(f=>f.estado==='APROBADA').length}</td>
+          <td class="px-3 py-2 text-center font-bold text-amber-600">${fs.filter(f=>f.estado==='PENDIENTE').length}</td>
+          <td class="px-3 py-2 text-center font-bold text-slate-500">${fs.filter(f=>f.estado==='NO_APLICA').length}</td>
+        </tr>`;
+      }).join('');
+
+      const fPdv = document.getElementById('adminFiltroPdv').value;
+      const fEst = document.getElementById('adminFiltroEstado').value;
+      const filtradas = state.fotos.filter(f => f.estado !== 'NO_APLICA' && (fPdv==='TODOS'||f.codigo_pdv===fPdv) && (fEst==='TODOS'||f.estado===fEst));
+      document.getElementById('adminGaleria').innerHTML = filtradas.map(f => `
+        <div class="bg-white rounded-xl border overflow-hidden flex flex-col">
+          <div class="relative">
+            <img src="${f.drive_url}" onclick="abrirPreview(this.src, '${f.codigo_pdv} · ${f.ranura}', '${f.fecha_subida}')" class="w-full h-44 object-cover cursor-pointer" />
+            <label class="absolute top-2 left-2 bg-white/95 px-2.5 py-1 rounded-lg shadow text-xs font-bold text-[#6D0C37] flex items-center gap-1.5">
+              <input type="checkbox" ${state.fotosSeleccionadas.has(f.id_registro)?'checked':''} onchange="toggleFotoPptx('${f.id_registro}',this.checked)" /> Incluir
+            </label>
+          </div>
+          <div class="p-3 space-y-2 text-xs flex-1 flex flex-col justify-between">
+            <div><div class="font-bold text-[#6D0C37]">${f.codigo_pdv} · ${f.ranura}</div><div class="text-gray-500">${f.estado} · ${f.codigo_verificacion || f.fecha_subida}</div></div>
+            <div class="flex gap-2">
+              <button onclick="cambiarEstadoFoto('${f.id_registro}','APROBADA')" class="flex-1 bg-green-600 text-white py-1.5 rounded-lg font-semibold">Aprobar</button>
+              <button onclick="devolverFoto('${f.id_registro}')" class="flex-1 bg-amber-600 text-white py-1.5 rounded-lg font-semibold">Devolver</button>
+              <button onclick="eliminarFotoAdmin('${f.id_registro}')" class="bg-red-600 text-white px-2.5 py-1.5 rounded-lg font-semibold">Borrar</button>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    function cambiarEstadoFoto(id, est, obs='') {
+      google.script.run.withSuccessHandler(() => {
+        const it = state.fotos.find(f => f.id_registro === id);
+        if (it) { it.estado = est; it.observacion_admin = obs; }
+        if (est === 'APROBADA') state.fotosSeleccionadas.add(id);
+        renderAdmin();
+      }).actualizarEstadoFoto(state.pin, id, est, obs);
+    }
+    function devolverFoto(id) { const obs = prompt('Motivo:'); if (obs !== null) cambiarEstadoFoto(id, 'DEVUELTA', obs); }
+    function eliminarFotoAdmin(id) {
+      if (!confirm('¿Eliminar foto de Drive y Sheets?')) return;
+      google.script.run.withSuccessHandler(() => { state.fotosSeleccionadas.delete(id); refrescarDatosAdmin(); })
+        .eliminarFoto({ rol: 'ADMIN', pin: state.pin, id_registro: id });
+    }
+
+    function rotarDataUri(dataUri, deg) {
+      return new Promise(resolve => {
+        if (!deg) return resolve(dataUri);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const rad = (deg * Math.PI) / 180;
+          canvas.width = (deg === 90 || deg === 270) ? img.height : img.width;
+          canvas.height = (deg === 90 || deg === 270) ? img.width : img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate(rad);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
+        };
+        img.src = dataUri;
+      });
+    }
+
+    function obtenerMesAnioTexto(periodoStr) {
+      const meses = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+      const p = String(periodoStr || '').split('-');
+      const idx = Math.max(0, Math.min(11, (parseInt(p[1], 10) || (new Date().getMonth() + 1)) - 1));
+      return `${meses[idx]} ${p[0] || new Date().getFullYear()}`;
+    }
+
+    function generarPresentacionPPTX() {
+      const elegidas = obtenerFotosParaPptx();
+      if (!elegidas.length) return toast('Selecciona al menos un PDV y una foto.', true);
+      const forzar = document.getElementById('chkReemitirMensual').checked;
+      if (state.emisionMensual && state.emisionMensual.yaEmitida && !forzar) {
+        return toast('La presentación de este mes ya fue emitida. Activa "Permitir reemitir".', true);
+      }
+
+      const mesAnio = obtenerMesAnioTexto(state.periodo);
+      const portadaBase = (document.getElementById('inputTituloPortada').value || state.config.tituloPortadaDefault || 'DISTRITO COSTA SUR').trim().toUpperCase();
+      const tituloArchivo = `Distrito Costa Sur ${mesAnio}`;
+      const barras4 = ['A80054', 'ECD5B0', '95D5CE', 'B30838'];
+      const btn = document.getElementById('btnPPTX_IA');
+      btn.disabled = true;
+
+      google.script.run.withSuccessHandler(async mapa => {
+        try {
+          const pptx = new PptxGenJS();
+          pptx.layout = 'LAYOUT_16x9';
+          pptx.title = tituloArchivo;
+
+          // Portada blanca + franja superior 4 colores
+          const portada = pptx.addSlide();
+          portada.background = { color: 'FFFFFF' };
+          const wBar = 10 / barras4.length;
+          barras4.forEach((color, idx) => portada.addShape(pptx.ShapeType.rect, { x: idx * wBar, y: 0, w: wBar, h: 0.25, fill: { color }, line: { color } }));
+          portada.addText(`${portadaBase}\n${mesAnio.toUpperCase()}`, { x: 0.8, y: 1.9, w: 8.4, h: 1.8, fontSize: 34, bold: true, color: 'C8105E', align: 'center', valign: 'middle' });
+
+          // Agrupar fotos por PDV + barra lateral izquierda de 4 colores
+          const porPdv = new Map();
+          elegidas.forEach(f => {
+            if (!porPdv.has(f.codigo_pdv)) porPdv.set(f.codigo_pdv, []);
+            porPdv.get(f.codigo_pdv).push(f);
+          });
+
+          const pdvsIncluidos = Array.from(porPdv.keys());
+          let totalSlides = 1;
+
+          for (const [codPdv, fotosPdv] of porPdv.entries()) {
+            const nombrePdv = String(fotosPdv[0].nombre_pdv || codPdv).toUpperCase();
+            for (const f of fotosPdv) {
+              let uri = mapa[f.drive_file_id];
+              if (!uri) continue;
+              const deg = Number(f.rotacion_deg || 0);
+              if (deg) uri = await rotarDataUri(uri, deg);
+
+              const slide = pptx.addSlide();
+              slide.background = { color: 'FFFFFF' };
+              const hSide = 5.625 / barras4.length;
+              barras4.forEach((color, idx) => slide.addShape(pptx.ShapeType.rect, { x: 0, y: idx * hSide, w: 0.22, h: hSide, fill: { color }, line: { color } }));
+              slide.addText(nombrePdv, { x: 0.45, y: 0.18, w: 9.1, h: 0.45, fontSize: 18, bold: true, color: 'C8105E', align: 'center' });
+              slide.addImage({ data: uri, x: 0.55, y: 0.78, w: 8.9, h: 4.55, sizing: { type: 'contain', w: 8.9, h: 4.55 } });
+              totalSlides++;
+            }
+          }
+
+          await pptx.writeFile({ fileName: `${tituloArchivo}.pptx` });
+          const base64Out = await pptx.write({ outputType: 'base64' });
+          google.script.run.withSuccessHandler(reg => {
+            toast(`Emitida: ${reg.archivo}`);
+            document.getElementById('chkReemitirMensual').checked = false;
+            actualizarEstadoEmisionUI();
+          }).withFailureHandler(err => toast(err.message, true))
+            .guardarPresentacionMensualDrive(state.pin, base64Out, forzar, tituloArchivo, totalSlides, pdvsIncluidos);
+        } finally {
+          btn.disabled = false;
+        }
+      }).obtenerImagenesBase64(state.pin, elegidas.map(f => f.drive_file_id));
+    }
+  </script>
+</body>
+</html>

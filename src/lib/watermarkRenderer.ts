@@ -1,13 +1,17 @@
-import type {
-  CameraFilterOption,
-  CameraSettings,
-  TelemetrySnapshot,
-  WatermarkTemplate,
+import {
+  DEFAULT_WATERMARK_SECTION_ORDER,
+  type CameraFilterOption,
+  type CameraSettings,
+  type PhotoCodePositionOption,
+  type TelemetrySnapshot,
+  type WatermarkSectionKey,
+  type WatermarkTemplate,
 } from '../types/geocam';
 import {
   formatCompassDirection,
   formatCoordinates,
   formatSpanishDateParts,
+  splitStructuredAddress,
 } from './telemetry';
 
 export interface RenderWatermarkInput {
@@ -532,7 +536,14 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       detailLines.push(`${PIN_LINE_TOKEN}${telemetry.detectedPlaceName}`);
     }
     if (telemetry.address) {
-      detailLines.push(telemetry.address);
+      const {zoneLine, streetLine} = splitStructuredAddress(
+        telemetry.address,
+        telemetry.city,
+        telemetry.state,
+        telemetry.streetAddress,
+      );
+      if (zoneLine) detailLines.push(zoneLine);
+      detailLines.push(streetLine || telemetry.address);
     }
     const codeParts = [
       telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
@@ -551,18 +562,19 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
   if (template.showCoordinates) {
     detailLines.push(formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat));
   }
-  const sensorParts: string[] = [];
+  const sensorPartsNoWeather: string[] = [];
   if (template.showAltitude && telemetry.altitudeM !== null) {
-    sensorParts.push(`Altitud: ${Math.round(telemetry.altitudeM)} m`);
+    sensorPartsNoWeather.push(`Altitud: ${Math.round(telemetry.altitudeM)} m`);
   }
   if (template.showCompass) {
-    sensorParts.push(`Brújula: ${formatCompassDirection(telemetry.azimuthDeg)}`);
+    sensorPartsNoWeather.push(`Brújula: ${formatCompassDirection(telemetry.azimuthDeg)}`);
   }
+  const sensorParts: string[] = [...sensorPartsNoWeather];
   if (template.showWeather && telemetry.weather) {
     sensorParts.push(telemetry.weather);
   }
-  if (sensorParts.length > 0) {
-    detailLines.push(sensorParts.join('  ·  '));
+  if (sensorPartsNoWeather.length > 0) {
+    detailLines.push(sensorPartsNoWeather.join('  ·  '));
   }
   if (template.showTags && template.tags.length > 0) {
     detailLines.push(`Etiquetas: ${template.tags.join(' · ')}`);
@@ -570,12 +582,21 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
   if (template.showNote && template.noteText.trim()) {
     detailLines.push(`Nota: ${template.noteText.trim()}`);
   }
+  if (template.showWeather) {
+    detailLines.push(`☀ ${telemetry.weather || 'Clima GPS activo'}`);
+  }
+
+  const photoCodePos: PhotoCodePositionOption =
+    template.photoCodePosition || (settings.photoCodeLateral === false ? 'bottom' : 'right');
+  const isLateralCode = template.showPhotoCode && Boolean(photoCode) && photoCodePos !== 'bottom';
+  const leftEdgePad = pad + (isLateralCode && photoCodePos === 'left' ? Math.round(40 * rawUnit) : 0);
+  const rightEdgeReserve = isLateralCode && photoCodePos === 'right' ? Math.round(44 * rawUnit) : 0;
 
   const miniMapSize = template.showMiniMap ? Math.round(175 * rawUnit) : 0;
   const reserveRightMap = template.showMiniMap && !isRight ? miniMapSize + 20 * rawUnit : 0;
   const maxWidthTarget = compactScale === 'xs' ? 490 : compactScale === 'sm' ? 580 : 690;
   const maxBlockW = Math.min(
-    width - pad * 2 - (settings.photoCodeLateral ? 48 * rawUnit : 0) - reserveRightMap,
+    width - leftEdgePad - pad - rightEdgeReserve - reserveRightMap,
     Math.round(maxWidthTarget * rawUnit),
   );
 
@@ -590,27 +611,23 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
 
   // Optional Mini-Map placement (Screenshot 1: right side next to stamp when bottom/top-left; or opposite corner)
   if (template.showMiniMap) {
-    const mx = isRight ? pad : width - pad - miniMapSize - (settings.photoCodeLateral ? 38 * rawUnit : 0);
+    const mx = isRight ? leftEdgePad : width - pad - rightEdgeReserve - miniMapSize;
     const my = isTop ? pad : bottomLimit - pad - miniMapSize;
     drawMiniMapBox(ctx, mx, my, miniMapSize, rawUnit, miniMapImg, telemetry.city || 'GPS');
   }
 
   // Compute block origin (supports bottom_left, bottom_right, top_left, top_right)
   const blockX = isRight
-    ? Math.max(pad, width - pad - maxBlockW - (settings.photoCodeLateral ? 42 * rawUnit : 0))
-    : pad;
+    ? Math.max(leftEdgePad, width - pad - rightEdgeReserve - maxBlockW)
+    : leftEdgePad;
 
-  const codeRowH = template.showPhotoCode && !settings.photoCodeLateral ? Math.round(38 * unit) : 0;
+  const codeRowH = template.showPhotoCode && !isLateralCode ? Math.round(38 * unit) : 0;
   const stylizedH = template.showStylizedNote && template.stylizedNoteTitle ? Math.round(46 * unit) : 0;
   const secondaryColor = template.secondaryAccentColor || '';
 
   // --- CORPORATE BRAND OVERLAYS (Juan Valdez / Popsy / Popsy + Cookie Jaar) ---
-  // Wide single-line address layout:
-  // Row 1 (Top): Brand-colored Map Pin + Place/Mall/PDV Name
-  // Row 2: HUGE Time | Vivid Brand Vertical Line | Date & Day
-  // Row 3: Wide single-line Address (auto-scaled to stay on 1 sleek line) + CP / Plus Code
-  // Row 4: Frosted Empresa pill + extra fields
-  // Row 5: Brand-colored Security Shield + Código de Foto
+  // Customizable section order + structured 2-line location (Zone top / Street bottom)
+  // + dedicated bottom weather badge + lateral left/right photo code so watermark sits lower!
   if (isBrandPreset) {
     const isSplitBrand = template.id === 'popsy_cookie_jaar';
     const primaryBrandColor =
@@ -618,13 +635,22 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
     const secondaryBrandColor =
       template.secondaryAccentColor || (isSplitBrand ? '#4DB6AC' : '');
     const fullBrandAvailW =
-      width - pad * 2 - (settings.photoCodeLateral ? 48 * rawUnit : 0) - reserveRightMap;
+      width - leftEdgePad - pad - rightEdgeReserve - reserveRightMap;
     const colW = Math.max(Math.round(320 * rawUnit), fullBrandAvailW);
     const brandBlockX = isRight
-      ? Math.max(pad, width - pad - colW - (settings.photoCodeLateral ? 42 * rawUnit : 0))
-      : pad;
+      ? Math.max(leftEdgePad, width - pad - rightEdgeReserve - colW)
+      : leftEdgePad;
 
-    // Promote PDV custom field into the top place header above the clock
+    const orderedSections: WatermarkSectionKey[] = (() => {
+      const raw = Array.isArray(template.sectionOrder) ? template.sectionOrder : [];
+      const list: WatermarkSectionKey[] = [...raw];
+      for (const k of DEFAULT_WATERMARK_SECTION_ORDER) {
+        if (!list.includes(k)) list.push(k);
+      }
+      return list;
+    })();
+
+    // Promote PDV custom field into the 'place' section
     const pdvField = activeCustomFields.find((f) =>
       /pdv|tienda|helader|punto de venta|local|sede/i.test(f.label),
     );
@@ -644,70 +670,88 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       bold?: boolean;
       mono?: boolean;
       color: string;
-      withPin?: boolean;
     }
 
-    const topPlaceRow: BrandLine | null =
+    const placeRow: BrandLine | null =
       template.showLocation && primaryPlaceLabel
         ? {
             text: primaryPlaceLabel,
-            size: Math.round(28 * unit),
-            lineH: Math.round(36 * unit),
+            size: Math.round(27 * unit),
+            lineH: Math.round(34 * unit),
             bold: true,
             color: '#FFFFFF',
-            withPin: true,
           }
         : null;
 
+    // 2-line structured location: Zone/City/Department on top, exact Street below
+    const {zoneLine, streetLine} = splitStructuredAddress(
+      telemetry.address,
+      telemetry.city,
+      telemetry.state,
+      telemetry.streetAddress,
+    );
     const locationLines: BrandLine[] = [];
     if (template.showLocation) {
-      const cleanAddress = (telemetry.address || '').trim().replace(/[\s,]+$/, '');
-      if (cleanAddress) {
-        // Dynamically fit address onto ONE crisp single line across the wider brand watermark
-        let addrSize = Math.round(25 * unit);
-        const minAddrSize = Math.round(16 * unit);
-        ctx.font = `600 ${addrSize}px "DM Sans", sans-serif`;
-        while (addrSize > minAddrSize && ctx.measureText(cleanAddress).width > colW) {
-          addrSize -= 1;
-          ctx.font = `600 ${addrSize}px "DM Sans", sans-serif`;
+      const fitSingleLine = (
+        rawText: string,
+        startSize: number,
+        minSize: number,
+        bold: boolean,
+        color: string,
+      ) => {
+        const clean = rawText.trim().replace(/[\s,]+$/, '');
+        if (!clean) return;
+        let sz = startSize;
+        ctx.font = `${bold ? 700 : 500} ${sz}px "DM Sans", sans-serif`;
+        while (sz > minSize && ctx.measureText(clean).width > colW) {
+          sz -= 1;
+          ctx.font = `${bold ? 700 : 500} ${sz}px "DM Sans", sans-serif`;
         }
-        const addrLines =
-          ctx.measureText(cleanAddress).width <= colW
-            ? [cleanAddress]
-            : wrapTextLines(ctx, cleanAddress, colW, 2);
-        const addrLineH = Math.round(addrSize * 1.32);
-        for (const l of addrLines) {
+        const lines =
+          ctx.measureText(clean).width <= colW ? [clean] : wrapTextLines(ctx, clean, colW, 2);
+        const lh = Math.round(sz * 1.28);
+        for (const l of lines) {
           locationLines.push({
             text: l.replace(/[\s,]+$/, ''),
-            size: addrSize,
-            lineH: addrLineH,
-            bold: true,
-            color: '#F8FAFC',
+            size: sz,
+            lineH: lh,
+            bold,
+            color,
           });
         }
+      };
+
+      if (zoneLine) {
+        fitSingleLine(zoneLine, Math.round(24 * unit), Math.round(16 * unit), true, '#FFFFFF');
       }
-      const codeParts = [
-        telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
-        telemetry.plusCode ? `Plus: ${telemetry.plusCode}` : '',
-      ].filter(Boolean);
-      if (codeParts.length > 0) {
-        locationLines.push({
-          text: codeParts.join(' · '),
-          size: Math.round(20 * unit),
-          lineH: Math.round(28 * unit),
-          mono: true,
-          color: 'rgba(241, 245, 249, 0.9)',
-        });
-      }
+      const bottomStreet = streetLine || telemetry.address || 'Obteniendo dirección GPS...';
+      fitSingleLine(bottomStreet, Math.round(22 * unit), Math.round(15 * unit), false, '#F1F5F9');
     }
 
-    // Translucent frosted strip lines (Empresa + extra toggleable fields)
+    const postalText = [
+      telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
+      telemetry.plusCode ? `Plus: ${telemetry.plusCode}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const postalLine: BrandLine | null =
+      template.showLocation && postalText
+        ? {
+            text: postalText,
+            size: Math.round(19 * unit),
+            lineH: Math.round(26 * unit),
+            mono: true,
+            color: 'rgba(241, 245, 249, 0.9)',
+          }
+        : null;
+
+    // Translucent frosted strip lines (Empresa + extra toggleable fields, WITHOUT weather)
     const frostedLines: BrandLine[] = [];
     if (template.showCompany && template.companyName) {
       frostedLines.push({
         text: `Empresa: ${template.companyName}`,
-        size: Math.round(24 * unit),
-        lineH: Math.round(33 * unit),
+        size: Math.round(23 * unit),
+        lineH: Math.round(31 * unit),
         bold: true,
         color: '#FFFFFF',
       });
@@ -715,33 +759,33 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
     for (const f of secondaryFields) {
       frostedLines.push({
         text: `${f.label}: ${f.value}`,
-        size: Math.round(21 * unit),
-        lineH: Math.round(29 * unit),
+        size: Math.round(20 * unit),
+        lineH: Math.round(28 * unit),
         color: '#F8FAFC',
       });
     }
     if (template.showPersonName && (template.personName || authorName)) {
       frostedLines.push({
         text: `Responsable: ${template.personName || authorName}`,
-        size: Math.round(20 * unit),
-        lineH: Math.round(28 * unit),
+        size: Math.round(19 * unit),
+        lineH: Math.round(26 * unit),
         color: '#E2E8F0',
       });
     }
     if (template.showCoordinates) {
       frostedLines.push({
         text: formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat),
-        size: Math.round(19 * unit),
-        lineH: Math.round(26 * unit),
+        size: Math.round(18 * unit),
+        lineH: Math.round(25 * unit),
         mono: true,
         color: '#E2E8F0',
       });
     }
-    if (sensorParts.length > 0) {
+    if (sensorPartsNoWeather.length > 0) {
       frostedLines.push({
-        text: sensorParts.join('  ·  '),
-        size: Math.round(19 * unit),
-        lineH: Math.round(26 * unit),
+        text: sensorPartsNoWeather.join('  ·  '),
+        size: Math.round(18 * unit),
+        lineH: Math.round(25 * unit),
         mono: true,
         color: '#E2E8F0',
       });
@@ -749,37 +793,58 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
     if (template.showTags && template.tags.length > 0) {
       frostedLines.push({
         text: `Etiquetas: ${template.tags.join(' · ')}`,
-        size: Math.round(19 * unit),
-        lineH: Math.round(26 * unit),
+        size: Math.round(18 * unit),
+        lineH: Math.round(25 * unit),
         color: '#E2E8F0',
       });
     }
     if (template.showNote && template.noteText.trim()) {
       frostedLines.push({
         text: `Nota: ${template.noteText.trim()}`,
-        size: Math.round(21 * unit),
-        lineH: Math.round(29 * unit),
+        size: Math.round(20 * unit),
+        lineH: Math.round(28 * unit),
         bold: true,
         color: '#FDE68A',
       });
     }
 
-    const topPlaceH = topPlaceRow ? topPlaceRow.lineH + Math.round(4 * unit) : 0;
-    const timeRowH = template.showTime ? Math.round(86 * unit) : 0;
-    const locBlockH =
-      locationLines.length > 0
-        ? locationLines.reduce((acc, r) => acc + r.lineH, 0) + Math.round(8 * unit)
-        : 0;
-    const frostedPadY = Math.round(11 * rawUnit);
-    const frostedPadX = Math.round(16 * rawUnit);
-    const frostedBlockH =
-      frostedLines.length > 0
-        ? frostedLines.reduce((acc, r) => acc + r.lineH, 0) + frostedPadY * 2 + Math.round(10 * unit)
-        : 0;
-    const brandCodeH = template.showPhotoCode && !settings.photoCodeLateral && photoCode ? Math.round(36 * unit) : 0;
+    const weatherText = telemetry.weather?.trim() || 'Clima GPS activo';
+    const weatherPillH = Math.round(34 * unit);
+    const frostedPadY = Math.round(9 * rawUnit);
+    const frostedPadX = Math.round(14 * rawUnit);
 
-    const totalH = stylizedH + topPlaceH + timeRowH + locBlockH + frostedBlockH + brandCodeH;
-    let by = isTop ? pad : bottomLimit - Math.round(24 * rawUnit) - totalH;
+    const getSectionHeight = (key: WatermarkSectionKey): number => {
+      switch (key) {
+        case 'place':
+          return placeRow ? placeRow.lineH + Math.round(4 * unit) : 0;
+        case 'time':
+          return template.showTime ? Math.round(80 * unit) : 0;
+        case 'location':
+          return locationLines.length > 0
+            ? locationLines.reduce((acc, r) => acc + r.lineH, 0) + Math.round(5 * unit)
+            : 0;
+        case 'postal':
+          return postalLine ? postalLine.lineH + Math.round(4 * unit) : 0;
+        case 'company':
+          return frostedLines.length > 0
+            ? frostedLines.reduce((acc, r) => acc + r.lineH, 0) +
+                frostedPadY * 2 +
+                Math.round(8 * unit)
+            : 0;
+        case 'weather':
+          return template.showWeather ? weatherPillH + Math.round(6 * unit) : 0;
+        default:
+          return 0;
+      }
+    };
+
+    const sectionsTotalH = orderedSections.reduce((acc, key) => acc + getSectionHeight(key), 0);
+    const brandCodeH =
+      template.showPhotoCode && !isLateralCode && photoCode ? Math.round(34 * unit) : 0;
+    const totalH = stylizedH + sectionsTotalH + brandCodeH;
+
+    // Lower bottom margin (12 * rawUnit) so the watermark rests cleanly near the bottom of the photo
+    let by = isTop ? pad : bottomLimit - Math.round(12 * rawUnit) - totalH;
 
     // Optional ANTES / DESPUÉS or Stylized Ribbon
     if (template.showStylizedNote && template.stylizedNoteTitle) {
@@ -793,162 +858,185 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       by += stylizedH;
     }
 
-    // Row 1 (Top): Place / Mall / PDV Name ABOVE the clock
-    if (topPlaceRow) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-      ctx.shadowBlur = Math.round(8 * rawUnit);
-      ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
-      const pinSize = Math.round(topPlaceRow.size * 0.96);
-      const pinGap = Math.round(8 * rawUnit);
-      drawVectorMapPin(
-        ctx,
-        brandBlockX,
-        by + topPlaceRow.lineH * 0.78 - pinSize * 0.86,
-        pinSize,
-        primaryBrandColor,
-      );
-      ctx.fillStyle = topPlaceRow.color;
-      ctx.font = `700 ${topPlaceRow.size}px "DM Sans", sans-serif`;
-      const clippedPlace = wrapTextLines(ctx, topPlaceRow.text, colW - pinSize - pinGap, 1)[0] || '';
-      ctx.fillText(clippedPlace, brandBlockX + pinSize + pinGap, by + topPlaceRow.lineH * 0.78);
-      ctx.restore();
-      by += topPlaceH;
-    }
-
-    // Row 2: HUGE Time | Vivid Brand Vertical Accent Line | Date & Day
-    if (template.showTime) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
-      ctx.shadowBlur = Math.round(9 * rawUnit);
-      ctx.shadowOffsetY = Math.round(2 * rawUnit);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `700 ${Math.round(70 * unit)}px "JetBrains Mono", monospace`;
-      ctx.fillText(timeStr, brandBlockX, by + Math.round(64 * unit));
-      const tw = ctx.measureText(timeStr).width;
-
-      // Vivid vertical brand color line
-      const barX = brandBlockX + tw + Math.round(16 * rawUnit);
-      const barY = by + Math.round(10 * unit);
-      const barW = Math.max(4, Math.round(6 * rawUnit));
-      const barH = Math.round(60 * unit);
-
-      ctx.shadowBlur = Math.round(4 * rawUnit);
-      if (isSplitBrand && secondaryBrandColor) {
-        const halfH = barH / 2;
-        ctx.fillStyle = primaryBrandColor;
-        ctx.fillRect(barX, barY, barW, halfH);
-        ctx.fillStyle = secondaryBrandColor;
-        ctx.fillRect(barX, barY + halfH, barW, halfH);
-      } else {
-        ctx.fillStyle = makeAccentFill(
+    // Draw all sections strictly in user-configured order
+    for (const sectionKey of orderedSections) {
+      if (sectionKey === 'place' && placeRow) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = Math.round(8 * rawUnit);
+        ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
+        const pinSize = Math.round(placeRow.size * 0.96);
+        const pinGap = Math.round(8 * rawUnit);
+        drawVectorMapPin(
           ctx,
-          barX,
-          barY,
-          barW,
-          barH,
+          brandBlockX,
+          by + placeRow.lineH * 0.78 - pinSize * 0.86,
+          pinSize,
           primaryBrandColor,
-          secondaryBrandColor,
-          'vertical',
-          1,
         );
-        drawRoundedRect(ctx, barX, barY, barW, barH, 3 * rawUnit);
+        ctx.fillStyle = placeRow.color;
+        ctx.font = `700 ${placeRow.size}px "DM Sans", sans-serif`;
+        const clippedPlace = wrapTextLines(ctx, placeRow.text, colW - pinSize - pinGap, 1)[0] || '';
+        ctx.fillText(clippedPlace, brandBlockX + pinSize + pinGap, by + placeRow.lineH * 0.78);
+        ctx.restore();
+        by += getSectionHeight('place');
+      } else if (sectionKey === 'time' && template.showTime) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
+        ctx.shadowBlur = Math.round(9 * rawUnit);
+        ctx.shadowOffsetY = Math.round(2 * rawUnit);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `700 ${Math.round(66 * unit)}px "JetBrains Mono", monospace`;
+        ctx.fillText(timeStr, brandBlockX, by + Math.round(60 * unit));
+        const tw = ctx.measureText(timeStr).width;
+
+        const barX = brandBlockX + tw + Math.round(15 * rawUnit);
+        const barY = by + Math.round(9 * unit);
+        const barW = Math.max(4, Math.round(6 * rawUnit));
+        const barH = Math.round(56 * unit);
+
+        ctx.shadowBlur = Math.round(4 * rawUnit);
+        if (isSplitBrand && secondaryBrandColor) {
+          const halfH = barH / 2;
+          ctx.fillStyle = primaryBrandColor;
+          ctx.fillRect(barX, barY, barW, halfH);
+          ctx.fillStyle = secondaryBrandColor;
+          ctx.fillRect(barX, barY + halfH, barW, halfH);
+        } else {
+          ctx.fillStyle = makeAccentFill(
+            ctx,
+            barX,
+            barY,
+            barW,
+            barH,
+            primaryBrandColor,
+            secondaryBrandColor,
+            'vertical',
+            1,
+          );
+          drawRoundedRect(ctx, barX, barY, barW, barH, 3 * rawUnit);
+          ctx.fill();
+        }
+
+        const dateX = barX + barW + Math.round(13 * rawUnit);
+        ctx.shadowBlur = Math.round(8 * rawUnit);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `600 ${Math.round(25 * unit)}px "DM Sans", sans-serif`;
+        ctx.fillText(dateStr, dateX, by + Math.round(32 * unit));
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.font = `500 ${Math.round(22 * unit)}px "DM Sans", sans-serif`;
+        ctx.fillText(dayShort, dateX, by + Math.round(61 * unit));
+        ctx.restore();
+        by += getSectionHeight('time');
+      } else if (sectionKey === 'location' && locationLines.length > 0) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+        ctx.shadowBlur = Math.round(8 * rawUnit);
+        ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
+        for (const row of locationLines) {
+          ctx.fillStyle = row.color;
+          ctx.font = `${row.bold ? 700 : 500} ${row.size}px "DM Sans", sans-serif`;
+          const clipped = wrapTextLines(ctx, row.text, colW, 1)[0] || '';
+          ctx.fillText(clipped, brandBlockX, by + row.lineH * 0.78);
+          by += row.lineH;
+        }
+        ctx.restore();
+        by += Math.round(5 * unit);
+      } else if (sectionKey === 'postal' && postalLine) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = Math.round(7 * rawUnit);
+        ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
+        ctx.fillStyle = postalLine.color;
+        ctx.font = `600 ${postalLine.size}px "JetBrains Mono", monospace`;
+        const clipped = wrapTextLines(ctx, postalLine.text, colW, 1)[0] || '';
+        ctx.fillText(clipped, brandBlockX, by + postalLine.lineH * 0.78);
+        ctx.restore();
+        by += getSectionHeight('postal');
+      } else if (sectionKey === 'company' && frostedLines.length > 0) {
+        let maxTextW = 0;
+        for (const row of frostedLines) {
+          ctx.font = row.mono
+            ? `600 ${row.size}px "JetBrains Mono", monospace`
+            : `${row.bold ? 700 : 500} ${row.size}px "DM Sans", sans-serif`;
+          maxTextW = Math.max(maxTextW, ctx.measureText(row.text).width);
+        }
+        const boxW = Math.min(colW, Math.max(Math.round(280 * rawUnit), maxTextW + frostedPadX * 2));
+        const boxH = frostedLines.reduce((acc, r) => acc + r.lineH, 0) + frostedPadY * 2;
+        const harmony = samplePhotoHarmony(ctx, brandBlockX, by, boxW, boxH, width, height);
+        const pillAlpha = isTransparent
+          ? Math.max(0.2, opacity * 0.36)
+          : Math.min(0.56, Math.max(0.3, opacity * 0.62));
+
+        ctx.save();
+        ctx.fillStyle = buildHarmonizedCardFill(harmony, false, pillAlpha, adaptiveSync);
+        drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 10 * rawUnit);
         ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = Math.max(1, 1.2 * rawUnit);
+        drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 10 * rawUnit);
+        ctx.stroke();
+
+        let fy = by + frostedPadY;
+        for (const row of frostedLines) {
+          ctx.fillStyle = row.color;
+          ctx.font = row.mono
+            ? `600 ${row.size}px "JetBrains Mono", monospace`
+            : `${row.bold ? 600 : 500} ${row.size}px "DM Sans", sans-serif`;
+          const clipped = wrapTextLines(ctx, row.text, boxW - frostedPadX * 2, 1)[0] || '';
+          ctx.fillText(clipped, brandBlockX + frostedPadX, fy + row.lineH * 0.75);
+          fy += row.lineH;
+        }
+        ctx.restore();
+        by += boxH + Math.round(8 * unit);
+      } else if (sectionKey === 'weather' && template.showWeather) {
+        ctx.save();
+        const wFontSize = Math.round(19 * unit);
+        ctx.font = `600 ${wFontSize}px "JetBrains Mono", monospace`;
+        const weatherLabel = `☀ ${weatherText}`;
+        const wPadX = Math.round(13 * rawUnit);
+        const wBoxW = Math.min(colW, ctx.measureText(weatherLabel).width + wPadX * 2);
+        const harmony = samplePhotoHarmony(ctx, brandBlockX, by, wBoxW, weatherPillH, width, height);
+        const wAlpha = isTransparent
+          ? Math.max(0.18, opacity * 0.32)
+          : Math.min(0.5, Math.max(0.28, opacity * 0.56));
+        ctx.fillStyle = buildHarmonizedCardFill(harmony, false, wAlpha, adaptiveSync);
+        drawRoundedRect(ctx, brandBlockX, by, wBoxW, weatherPillH, 8 * rawUnit);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = Math.max(1, 1.1 * rawUnit);
+        drawRoundedRect(ctx, brandBlockX, by, wBoxW, weatherPillH, 8 * rawUnit);
+        ctx.stroke();
+
+        ctx.fillStyle = '#F8FAFC';
+        const clippedW = wrapTextLines(ctx, weatherLabel, wBoxW - wPadX * 2, 1)[0] || '';
+        ctx.fillText(clippedW, brandBlockX + wPadX, by + Math.round(weatherPillH * 0.7));
+        ctx.restore();
+        by += getSectionHeight('weather');
       }
-
-      // Date & Day stacked cleanly right next to the vivid bar
-      const dateX = barX + barW + Math.round(14 * rawUnit);
-      ctx.shadowBlur = Math.round(8 * rawUnit);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `600 ${Math.round(26 * unit)}px "DM Sans", sans-serif`;
-      ctx.fillText(dateStr, dateX, by + Math.round(34 * unit));
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.font = `500 ${Math.round(23 * unit)}px "DM Sans", sans-serif`;
-      ctx.fillText(dayShort, dateX, by + Math.round(66 * unit));
-      ctx.restore();
-
-      by += timeRowH;
     }
 
-    // Row 3: Wide Single-Line Address + International CP / Plus Code
-    if (locationLines.length > 0) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-      ctx.shadowBlur = Math.round(8 * rawUnit);
-      ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
-      for (const row of locationLines) {
-        ctx.fillStyle = row.color;
-        ctx.font = row.mono
-          ? `600 ${row.size}px "JetBrains Mono", monospace`
-          : `${row.bold ? 700 : 500} ${row.size}px "DM Sans", sans-serif`;
-        const clipped = wrapTextLines(ctx, row.text, colW, 1)[0] || '';
-        ctx.fillText(clipped, brandBlockX, by + row.lineH * 0.78);
-        by += row.lineH;
-      }
-      ctx.restore();
-      by += Math.round(8 * unit);
-    }
-
-    // Row 4: Translucent Frosted Pill for Empresa + Editable Fields
-    if (frostedLines.length > 0) {
-      let maxTextW = 0;
-      for (const row of frostedLines) {
-        ctx.font = row.mono
-          ? `600 ${row.size}px "JetBrains Mono", monospace`
-          : `${row.bold ? 700 : 500} ${row.size}px "DM Sans", sans-serif`;
-        maxTextW = Math.max(maxTextW, ctx.measureText(row.text).width);
-      }
-      const boxW = Math.min(colW, Math.max(Math.round(310 * rawUnit), maxTextW + frostedPadX * 2));
-      const boxH = frostedLines.reduce((acc, r) => acc + r.lineH, 0) + frostedPadY * 2;
-      const harmony = samplePhotoHarmony(ctx, brandBlockX, by, boxW, boxH, width, height);
-      const pillAlpha = isTransparent
-        ? Math.max(0.2, opacity * 0.36)
-        : Math.min(0.56, Math.max(0.3, opacity * 0.62));
-
-      ctx.save();
-      ctx.fillStyle = buildHarmonizedCardFill(harmony, false, pillAlpha, adaptiveSync);
-      drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 11 * rawUnit);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.lineWidth = Math.max(1, 1.3 * rawUnit);
-      drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 11 * rawUnit);
-      ctx.stroke();
-
-      let fy = by + frostedPadY;
-      for (const row of frostedLines) {
-        ctx.fillStyle = row.color;
-        ctx.font = row.mono
-          ? `600 ${row.size}px "JetBrains Mono", monospace`
-          : `${row.bold ? 600 : 500} ${row.size}px "DM Sans", sans-serif`;
-        const clipped = wrapTextLines(ctx, row.text, boxW - frostedPadX * 2, 1)[0] || '';
-        ctx.fillText(clipped, brandBlockX + frostedPadX, fy + row.lineH * 0.75);
-        fy += row.lineH;
-      }
-      ctx.restore();
-      by += boxH + Math.round(10 * unit);
-    }
-
-    // Row 5: Verification Photo Code with Brand-Colored Security Shield icon
-    if (template.showPhotoCode && !settings.photoCodeLateral && photoCode) {
+    // Inline bottom Verification Photo Code ONLY when user chose 'bottom'
+    if (template.showPhotoCode && !isLateralCode && photoCode) {
       ctx.save();
       ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
       ctx.shadowBlur = Math.round(6 * rawUnit);
-      const shieldSize = Math.round(24 * unit);
+      const shieldSize = Math.round(23 * unit);
       const shieldGap = Math.round(8 * rawUnit);
       drawVectorShieldCheck(
         ctx,
         brandBlockX,
-        by + Math.round(24 * unit) - shieldSize * 0.82,
+        by + Math.round(23 * unit) - shieldSize * 0.82,
         shieldSize,
         primaryBrandColor,
       );
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.font = `600 ${Math.round(21 * unit)}px "JetBrains Mono", monospace`;
+      ctx.font = `600 ${Math.round(20 * unit)}px "JetBrains Mono", monospace`;
       ctx.fillText(
         `Código de Foto: ${photoCode}`,
         brandBlockX + shieldSize + shieldGap,
-        by + Math.round(24 * unit),
+        by + Math.round(23 * unit),
       );
       ctx.restore();
     }
@@ -1033,7 +1121,7 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       ry += rowH;
     }
 
-    if (template.showPhotoCode && !settings.photoCodeLateral && photoCode) {
+    if (template.showPhotoCode && !isLateralCode && photoCode) {
       ctx.fillStyle = '#94A3B8';
       ctx.font = `600 ${Math.round(19 * unit)}px "JetBrains Mono", monospace`;
       ctx.fillText(`✓ Código: ${photoCode}`, blockX + 14 * rawUnit, ry + 28 * unit);
@@ -1099,7 +1187,7 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       ry += rowH;
     }
 
-    if (template.showPhotoCode && !settings.photoCodeLateral && photoCode) {
+    if (template.showPhotoCode && !isLateralCode && photoCode) {
       ctx.fillStyle = '#334155';
       ctx.font = `700 ${Math.round(19 * unit)}px "JetBrains Mono", monospace`;
       ctx.fillText(`✓ Código de Foto: ${photoCode}`, blockX + 16 * rawUnit, ry + 24 * unit);
@@ -1179,7 +1267,7 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       cy += 34 * unit;
     }
 
-    if (template.showPhotoCode && !settings.photoCodeLateral && photoCode) {
+    if (template.showPhotoCode && !isLateralCode && photoCode) {
       ctx.fillStyle = '#94A3B8';
       ctx.font = `600 ${Math.round(19 * unit)}px "JetBrains Mono", monospace`;
       ctx.fillText(`✓ Código de Foto: ${photoCode}`, blockX + 20 * rawUnit, cy + 4 * unit);
@@ -1548,7 +1636,7 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
   }
 
   // Photo Code inline (unless rotated lateral)
-  if (template.showPhotoCode && photoCode && !settings.photoCodeLateral) {
+  if (template.showPhotoCode && photoCode && !isLateralCode) {
     ctx.strokeStyle = isLightText ? 'rgba(255, 255, 255, 0.25)' : 'rgba(15, 23, 42, 0.18)';
     ctx.lineWidth = Math.max(1, 1.5 * rawUnit);
     ctx.beginPath();
@@ -1606,15 +1694,33 @@ function drawGlobalOverlays(
   avatarImg?: HTMLImageElement | null,
   businessLogoImg?: HTMLImageElement | null,
 ) {
-  // Lateral rotated Photo Code
-  if (template.showPhotoCode && photoCode && settings.photoCodeLateral) {
+  // Lateral rotated Photo Verification Code (Left or Right edge)
+  const effectiveCodePos: PhotoCodePositionOption =
+    template.photoCodePosition || (settings.photoCodeLateral === false ? 'bottom' : 'right');
+  if (template.showPhotoCode && photoCode && effectiveCodePos !== 'bottom') {
+    const shieldColor =
+      template.accentColor ||
+      (template.id === 'juan_valdez'
+        ? '#D61F26'
+        : template.id === 'popsy' || template.id === 'popsy_cookie_jaar'
+        ? '#C2185B'
+        : '#10B981');
+    const shieldSize = Math.round(21 * rawUnit);
+    const codeFontSize = Math.round(19 * rawUnit);
+    const xPos =
+      effectiveCodePos === 'left'
+        ? Math.round(26 * rawUnit)
+        : width - Math.round(16 * rawUnit);
+
     ctx.save();
-    ctx.shadowBlur = 4 * rawUnit;
-    ctx.translate(width - 20 * rawUnit, bottomLimit - pad);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = Math.round(6 * rawUnit);
+    ctx.translate(xPos, bottomLimit - Math.round(16 * rawUnit));
     ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.font = `600 ${Math.round(20 * rawUnit)}px "JetBrains Mono", monospace`;
-    ctx.fillText(`✓ Código de Foto: ${photoCode}`, 0, 0);
+    drawVectorShieldCheck(ctx, 0, -shieldSize * 0.82, shieldSize, shieldColor);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.font = `600 ${codeFontSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(`Código de Foto: ${photoCode}`, shieldSize + Math.round(7 * rawUnit), 0);
     ctx.restore();
   }
 

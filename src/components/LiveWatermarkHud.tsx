@@ -1,10 +1,17 @@
 import React from 'react';
-import {Compass, Mail, MapPin, Phone, ShieldCheck} from 'lucide-react';
-import type {TelemetrySnapshot, WatermarkTemplate} from '../types/geocam';
+import {CloudSun, Compass, Mail, MapPin, Phone, ShieldCheck} from 'lucide-react';
+import {
+  DEFAULT_WATERMARK_SECTION_ORDER,
+  type PhotoCodePositionOption,
+  type TelemetrySnapshot,
+  type WatermarkSectionKey,
+  type WatermarkTemplate,
+} from '../types/geocam';
 import {
   formatCompassDirection,
   formatCoordinates,
   formatSpanishDateParts,
+  splitStructuredAddress,
 } from '../lib/telemetry';
 
 export function isCorporateBrandTemplate(templateId: string): boolean {
@@ -254,6 +261,7 @@ interface LiveWatermarkHudProps {
   previewCode: string;
   attendanceBadgeOverride?: string;
   compact?: boolean;
+  photoCodePosition?: PhotoCodePositionOption;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -281,8 +289,27 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
   previewCode,
   attendanceBadgeOverride,
   compact = false,
+  photoCodePosition,
 }) => {
   if (template.id === 'none') return null;
+
+  const effectivePhotoCodePos: PhotoCodePositionOption =
+    photoCodePosition || template.photoCodePosition || 'right';
+  const showInlinePhotoCode = template.showPhotoCode && effectivePhotoCodePos === 'bottom';
+  const {zoneLine, streetLine} = splitStructuredAddress(
+    telemetry.address,
+    telemetry.city,
+    telemetry.state,
+    telemetry.streetAddress,
+  );
+  const orderedSections: WatermarkSectionKey[] = (() => {
+    const raw = Array.isArray(template.sectionOrder) ? template.sectionOrder : [];
+    const list: WatermarkSectionKey[] = [...raw];
+    for (const key of DEFAULT_WATERMARK_SECTION_ORDER) {
+      if (!list.includes(key)) list.push(key);
+    }
+    return list;
+  })();
 
   const dateObj = new Date(telemetry.networkTimeIso || telemetry.deviceTimeIso || Date.now());
   const parts = formatSpanishDateParts(dateObj, template.timeFormat24h);
@@ -332,13 +359,12 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
   };
 
   // 0. Corporate Brand Overlays (Juan Valdez / Popsy / Popsy + Cookie Jaar)
-  // Translucent over-photo stamp (NO opaque card box!):
-  // HUGE Time | Vivid Brand Vertical Line | Date & Day, PDV + Address + CP, frosted translucent Empresa pill, Photo Code.
-  // User profile + Brand Logo + Vivid Brand Color Line live cleanly in the white bottom BusinessCardFooterBar.
+  // Translucent over-photo stamp with customizable section order, structured 2-line location (Zone top / Street bottom),
+  // dedicated bottom weather badge, and lateral photo verification code support.
   if (isCorporateBrandTemplate(template.id)) {
     const {primary, secondary: brandSecondary, isSplit} = getBrandAccentSpec(template);
 
-    // Promote PDV custom field into the primary location section
+    // Promote PDV custom field into the primary place section
     const pdvField = activeFields.find((f) =>
       /pdv|tienda|helader|punto de venta|local|sede/i.test(f.label),
     );
@@ -371,7 +397,6 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
       template.showCoordinates ||
       template.showAltitude ||
       template.showCompass ||
-      template.showWeather ||
       (template.showTags && template.tags.length > 0) ||
       (template.showNote && Boolean(template.noteText));
 
@@ -379,10 +404,185 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
       compact || compactScale === 'xs'
         ? 'text-2xl'
         : compactScale === 'sm'
-        ? 'text-[32px]'
-        : 'text-[38px]';
+        ? 'text-[31px]'
+        : 'text-[36px]';
 
-    const cleanAddress = (telemetry.address || '').trim().replace(/[\s,]+$/, '');
+    const postalText = [
+      telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
+      telemetry.plusCode ? `Plus: ${telemetry.plusCode}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const renderSection = (sectionKey: WatermarkSectionKey): React.ReactNode => {
+      switch (sectionKey) {
+        case 'place':
+          if (!template.showLocation || !primaryPlaceLabel) return null;
+          return (
+            <p
+              key="place"
+              className={`flex items-center gap-1 font-extrabold leading-tight truncate text-white ${
+                compact || compactScale === 'xs' ? 'text-[11px]' : 'text-[12.5px]'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" style={{color: primary}} />
+              <span className="truncate">{primaryPlaceLabel}</span>
+            </p>
+          );
+
+        case 'time':
+          if (!template.showTime) return null;
+          return (
+            <div key="time" className="flex items-center gap-2.5">
+              <span
+                className={`${heroTimeClass} font-mono-tabular font-bold tracking-tight leading-none text-white`}
+              >
+                {parts.timeStr}
+              </span>
+              <span
+                className={`${compact ? 'h-7' : 'h-9'} w-[3.5px] rounded-full shrink-0 shadow-sm`}
+                style={verticalBarStyle}
+              />
+              <div className="leading-tight min-w-0">
+                <div
+                  className={`${
+                    compact ? 'text-[11px]' : 'text-[12.5px]'
+                  } font-semibold text-white truncate`}
+                >
+                  {parts.dateStr}
+                </div>
+                <div
+                  className={`${
+                    compact ? 'text-[10px]' : 'text-[11.5px]'
+                  } font-medium text-white/90 mt-0.5`}
+                >
+                  {parts.dayShort}
+                </div>
+              </div>
+            </div>
+          );
+
+        case 'location':
+          if (!template.showLocation) return null;
+          return (
+            <div key="location" className="space-y-0.5">
+              {zoneLine && (
+                <p
+                  className={`${
+                    compact || compactScale === 'xs'
+                      ? 'text-[10px]'
+                      : 'text-[11.5px] sm:text-[12px]'
+                  } font-bold leading-snug text-white truncate`}
+                  title={zoneLine}
+                >
+                  {zoneLine}
+                </p>
+              )}
+              <p
+                className={`${
+                  compact || compactScale === 'xs'
+                    ? 'text-[9.5px]'
+                    : 'text-[11px] sm:text-[11.5px]'
+                } font-medium leading-snug text-white/92 truncate`}
+                title={streetLine || telemetry.address}
+              >
+                {streetLine || telemetry.address || 'Obteniendo dirección GPS...'}
+              </p>
+            </div>
+          );
+
+        case 'postal':
+          if (!template.showLocation || !postalText) return null;
+          return (
+            <p key="postal" className="text-[10px] font-mono-tabular text-white/88 truncate">
+              {postalText}
+            </p>
+          );
+
+        case 'company':
+          if (!hasFrostedInfo) return null;
+          return (
+            <div
+              key="company"
+              style={{
+                backgroundColor: `rgba(15, 23, 42, ${frostedAlpha.toFixed(2)})`,
+              }}
+              className="rounded-lg px-2.5 py-1 backdrop-blur-xs border border-white/15 space-y-0.5 max-w-fit"
+            >
+              {template.showCompany && template.companyName && (
+                <p className="text-[10.5px] font-semibold text-white truncate">
+                  <span className="text-white/80 font-medium">Empresa: </span>
+                  {template.companyName}
+                </p>
+              )}
+
+              {remainingFields.map((f) => (
+                <p key={f.id} className="text-[10px] text-white/95 truncate">
+                  <span className="text-white/75 font-medium">{f.label}: </span>
+                  <span className="font-semibold">{f.value}</span>
+                </p>
+              ))}
+
+              {template.showPersonName && (template.personName || authorName) && (
+                <p className="text-[9.5px] text-white/85 truncate">
+                  Responsable:{' '}
+                  <span className="font-semibold">{template.personName || authorName}</span>
+                </p>
+              )}
+
+              {template.showCoordinates && (
+                <p className="text-[9.5px] font-mono-tabular text-white/80 truncate">
+                  {formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat)}
+                </p>
+              )}
+
+              {(template.showAltitude || template.showCompass) && (
+                <p className="text-[9.5px] font-mono-tabular text-white/80 flex flex-wrap gap-x-2">
+                  {template.showAltitude && telemetry.altitudeM !== null && (
+                    <span>Alt: {Math.round(telemetry.altitudeM)}m</span>
+                  )}
+                  {template.showCompass && (
+                    <span className="inline-flex items-center gap-1">
+                      <Compass className="w-3 h-3" />
+                      {formatCompassDirection(telemetry.azimuthDeg)}
+                    </span>
+                  )}
+                </p>
+              )}
+
+              {template.showTags && template.tags.length > 0 && (
+                <p className="text-[9.5px] text-white/80 truncate">
+                  Etiquetas: {template.tags.join(' · ')}
+                </p>
+              )}
+
+              {template.showNote && template.noteText && (
+                <p className="text-[10px] font-medium text-amber-200 line-clamp-1">
+                  Nota: {template.noteText}
+                </p>
+              )}
+            </div>
+          );
+
+        case 'weather':
+          if (!template.showWeather) return null;
+          return (
+            <div
+              key="weather"
+              style={{
+                backgroundColor: `rgba(15, 23, 42, ${Math.min(0.5, frostedAlpha).toFixed(2)})`,
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 border border-white/15 text-[10px] font-mono-tabular font-medium text-white/95"
+            >
+              <CloudSun className="w-3 h-3 shrink-0 text-amber-300" />
+              <span className="truncate">{telemetry.weather || 'Clima GPS activo'}</span>
+            </div>
+          );
+
+        default:
+          return null;
+      }
+    };
 
     return (
       <div className="flex items-end gap-2 w-full">
@@ -399,138 +599,11 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
             </span>
           )}
 
-          {/* Row 1 (Top): Place / Mall / PDV Name ABOVE the clock */}
-          {template.showLocation && primaryPlaceLabel && (
-            <p
-              className={`flex items-center gap-1 font-extrabold leading-tight truncate text-white ${
-                compact || compactScale === 'xs' ? 'text-[11px]' : 'text-[13px]'
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5 shrink-0" style={{color: primary}} />
-              <span className="truncate">{primaryPlaceLabel}</span>
-            </p>
-          )}
+          {/* Render all 6 sections in customizable user order */}
+          {orderedSections.map((sectionKey) => renderSection(sectionKey))}
 
-          {/* Row 2: HUGE Time | Vivid Brand Vertical Line | Date + Day */}
-          {template.showTime && (
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`${heroTimeClass} font-mono-tabular font-bold tracking-tight leading-none text-white`}
-              >
-                {parts.timeStr}
-              </span>
-              <span
-                className={`${compact ? 'h-8' : 'h-10'} w-[3.5px] rounded-full shrink-0 shadow-sm`}
-                style={verticalBarStyle}
-              />
-              <div className="leading-tight min-w-0">
-                <div
-                  className={`${
-                    compact ? 'text-[11px]' : 'text-[13px]'
-                  } font-semibold text-white truncate`}
-                >
-                  {parts.dateStr}
-                </div>
-                <div
-                  className={`${
-                    compact ? 'text-[10px]' : 'text-[12px]'
-                  } font-medium text-white/90 mt-0.5`}
-                >
-                  {parts.dayShort}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Row 3: Wide Single-Line Address + International Postal Code */}
-          {template.showLocation && (
-            <div className="space-y-0.5">
-              <p
-                className={`${
-                  compact || compactScale === 'xs' ? 'text-[10px]' : 'text-[11.5px] sm:text-[12.5px]'
-                } font-semibold leading-snug text-white/95 truncate`}
-                title={cleanAddress}
-              >
-                {cleanAddress || 'Obteniendo dirección GPS...'}
-              </p>
-              {(telemetry.postalCode || telemetry.plusCode) && (
-                <p className="text-[10px] font-mono-tabular text-white/85 truncate">
-                  {[
-                    telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
-                    telemetry.plusCode ? `Plus: ${telemetry.plusCode}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Row 4: Translucent Frosted Bar for Empresa + Editable Fields */}
-          {hasFrostedInfo && (
-            <div
-              style={{
-                backgroundColor: `rgba(15, 23, 42, ${frostedAlpha.toFixed(2)})`,
-              }}
-              className="rounded-lg px-2.5 py-1.5 backdrop-blur-xs border border-white/15 space-y-0.5 max-w-fit"
-            >
-              {template.showCompany && template.companyName && (
-                <p className="text-[11px] font-semibold text-white truncate">
-                  <span className="text-white/80 font-medium">Empresa: </span>
-                  {template.companyName}
-                </p>
-              )}
-
-              {remainingFields.map((f) => (
-                <p key={f.id} className="text-[10.5px] text-white/95 truncate">
-                  <span className="text-white/75 font-medium">{f.label}: </span>
-                  <span className="font-semibold">{f.value}</span>
-                </p>
-              ))}
-
-              {template.showPersonName && (template.personName || authorName) && (
-                <p className="text-[10px] text-white/85 truncate">
-                  Responsable: <span className="font-semibold">{template.personName || authorName}</span>
-                </p>
-              )}
-
-              {template.showCoordinates && (
-                <p className="text-[9.5px] font-mono-tabular text-white/80 truncate">
-                  {formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat)}
-                </p>
-              )}
-
-              {(template.showAltitude || template.showCompass || template.showWeather) && (
-                <p className="text-[9.5px] font-mono-tabular text-white/80 flex flex-wrap gap-x-2">
-                  {template.showAltitude && telemetry.altitudeM !== null && (
-                    <span>Alt: {Math.round(telemetry.altitudeM)}m</span>
-                  )}
-                  {template.showCompass && (
-                    <span className="inline-flex items-center gap-1">
-                      <Compass className="w-3 h-3" />
-                      {formatCompassDirection(telemetry.azimuthDeg)}
-                    </span>
-                  )}
-                  {template.showWeather && telemetry.weather && <span>{telemetry.weather}</span>}
-                </p>
-              )}
-
-              {template.showTags && template.tags.length > 0 && (
-                <p className="text-[9.5px] text-white/80 truncate">
-                  Etiquetas: {template.tags.join(' · ')}
-                </p>
-              )}
-
-              {template.showNote && template.noteText && (
-                <p className="text-[10.5px] font-medium text-amber-200 line-clamp-1">
-                  Nota: {template.noteText}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Row 5: Verification Photo Code with Brand-Colored Security Shield */}
-          {template.showPhotoCode && (
+          {/* Verification Photo Code inline ONLY when user chose 'bottom' (lateral renders on photo edge) */}
+          {showInlinePhotoCode && (
             <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular text-white/95 pt-0.5">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{color: primary}} />
               <span className="truncate">Código de Foto: {previewCode}</span>
@@ -604,7 +677,7 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
             </div>
           ))}
         </div>
-        {template.showPhotoCode && (
+        {showInlinePhotoCode && (
           <div className="px-2.5 py-1 bg-black/30 text-[10px] font-mono-tabular text-slate-300 flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
             <span>{previewCode}</span>
@@ -652,7 +725,7 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
               </span>
             </div>
           )}
-          {template.showPhotoCode && (
+          {showInlinePhotoCode && (
             <div className="pt-1 border-t border-slate-200 text-[10px] font-mono-tabular font-semibold text-slate-600 flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
               <span>Código: {previewCode}</span>
@@ -698,7 +771,7 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
             <span className="text-slate-400">{f.label}:</span> {f.value}
           </p>
         ))}
-        {template.showPhotoCode && (
+        {showInlinePhotoCode && (
           <p className="pt-1 border-t border-white/15 text-[10px] font-mono-tabular text-slate-300 flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
             <span>{previewCode}</span>
@@ -936,17 +1009,24 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
             )
           )}
 
-          {/* Location prioritized right after Time & Date */}
+          {/* Location prioritized right after Time & Date (2-line structured: Zone top + Street bottom) */}
           {template.showLocation && (
             <div className="pt-0.5 space-y-0.5">
               {telemetry.detectedPlaceName && (
-                <p className={`text-[12px] font-extrabold leading-tight truncate flex items-center gap-1 ${textPrimary}`}>
+                <p
+                  className={`text-[12px] font-extrabold leading-tight truncate flex items-center gap-1 ${textPrimary}`}
+                >
                   <MapPin className="w-3 h-3 shrink-0" style={{color: template.accentColor}} />
                   <span className="truncate">{telemetry.detectedPlaceName}</span>
                 </p>
               )}
-              <p className={`text-[11.5px] font-semibold line-clamp-2 drop-shadow ${textPrimary}`}>
-                {telemetry.address || 'Obteniendo dirección GPS...'}
+              {zoneLine && (
+                <p className={`text-[11.5px] font-bold leading-snug truncate drop-shadow ${textPrimary}`}>
+                  {zoneLine}
+                </p>
+              )}
+              <p className={`text-[11px] font-medium leading-snug truncate drop-shadow ${textSecondary}`}>
+                {streetLine || telemetry.address || 'Obteniendo dirección GPS...'}
               </p>
               {(telemetry.postalCode || telemetry.plusCode) && (
                 <p className={`text-[10px] font-mono-tabular ${textSecondary}`}>
@@ -972,14 +1052,16 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
             <p className={`text-[10.5px] font-semibold ${textSecondary}`}>{template.companyName}</p>
           )}
           {template.showPersonName && (template.personName || authorName) && (
-            <p className={`text-[10.5px] ${textSecondary}`}>Operador: {template.personName || authorName}</p>
+            <p className={`text-[10.5px] ${textSecondary}`}>
+              Operador: {template.personName || authorName}
+            </p>
           )}
           {template.showCoordinates && (
             <p className={`text-[11px] font-mono-tabular ${textSecondary}`}>
               {formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat)}
             </p>
           )}
-          {(template.showAltitude || template.showCompass || template.showWeather) && (
+          {(template.showAltitude || template.showCompass) && (
             <p className={`text-[11px] font-mono-tabular flex flex-wrap gap-x-2 ${textSecondary}`}>
               {template.showAltitude && telemetry.altitudeM !== null && (
                 <span>Alt: {Math.round(telemetry.altitudeM)}m</span>
@@ -990,13 +1072,20 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
                   {formatCompassDirection(telemetry.azimuthDeg)}
                 </span>
               )}
-              {template.showWeather && telemetry.weather && <span>{telemetry.weather}</span>}
             </p>
           )}
           {template.showNote && template.noteText && (
             <p className="text-amber-200 line-clamp-1">Nota: {template.noteText}</p>
           )}
-          {template.showPhotoCode && (
+          {template.showWeather && (
+            <p
+              className={`text-[10.5px] font-mono-tabular flex items-center gap-1 pt-0.5 ${textSecondary}`}
+            >
+              <CloudSun className="w-3 h-3 text-amber-300 shrink-0" />
+              <span className="truncate">{telemetry.weather || 'Clima GPS activo'}</span>
+            </p>
+          )}
+          {showInlinePhotoCode && (
             <p
               className={`pt-1 border-t ${
                 isLightCard ? 'border-slate-300 text-slate-600' : 'border-white/20 text-slate-200'

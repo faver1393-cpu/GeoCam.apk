@@ -316,24 +316,45 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
       } else if (e.key === 'ArrowLeft' && idx > 0) {
         setInspectedCapture(filteredCaptures[idx - 1]);
       } else if (e.key === 'Escape') {
-        setInspectedCapture(null);
+        if (confirmDeleteOpen) {
+          setConfirmDeleteOpen(false);
+        } else {
+          setInspectedCapture(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedCapture, filteredCaptures]);
+  }, [inspectedCapture, filteredCaptures, confirmDeleteOpen]);
 
   // Push Android Back guard whenever gallery viewer / sheets / multi-select open
   useEffect(() => {
-    if (inspectedCapture || shareSheetOpen || infoSheetOpen || selectionMode || searchPanelOpen) {
+    if (
+      inspectedCapture ||
+      confirmDeleteOpen ||
+      shareSheetOpen ||
+      infoSheetOpen ||
+      selectionMode ||
+      searchPanelOpen
+    ) {
       pushGeoCamBackGuard();
     }
-  }, [inspectedCapture, shareSheetOpen, infoSheetOpen, selectionMode, searchPanelOpen]);
+  }, [
+    inspectedCapture,
+    confirmDeleteOpen,
+    shareSheetOpen,
+    infoSheetOpen,
+    selectionMode,
+    searchPanelOpen,
+  ]);
 
   // Handle Android physical Back button cleanly inside Gallery
   useEffect(() => {
     const onBack = (e: Event) => {
-      if (shareSheetOpen) {
+      if (confirmDeleteOpen) {
+        e.preventDefault();
+        setConfirmDeleteOpen(false);
+      } else if (shareSheetOpen) {
         e.preventDefault();
         setShareSheetOpen(false);
       } else if (infoSheetOpen) {
@@ -353,7 +374,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
     };
     window.addEventListener('geocam-back', onBack);
     return () => window.removeEventListener('geocam-back', onBack);
-  }, [shareSheetOpen, infoSheetOpen, inspectedCapture, selectionMode, searchPanelOpen]);
+  }, [confirmDeleteOpen, shareSheetOpen, infoSheetOpen, inspectedCapture, selectionMode, searchPanelOpen]);
 
   const geoCaptures = useMemo(
     () =>
@@ -1574,110 +1595,77 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
 
               {/* 3 Primary Quick Actions (Marcar · Eliminar · Compartir 1-toque) + Más opciones */}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                {confirmDeleteOpen ? (
-                  <div className="flex items-center gap-1.5 bg-white/[0.07] border border-white/[0.12] rounded-full pl-3 pr-1 py-1">
-                    <span className="text-[11.5px] font-semibold text-zinc-200 whitespace-nowrap">
-                      ¿Eliminar?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const id = inspectedCapture.id;
-                        const nextCap =
-                          filteredCaptures[currentIdx + 1] ||
-                          filteredCaptures[currentIdx - 1] ||
-                          null;
-                        setConfirmDeleteOpen(false);
-                        await onDeleteCapture(id);
-                        setInspectedCapture(nextCap);
-                      }}
-                      className="h-7 px-3 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[11.5px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap"
-                    >
-                      Sí
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteOpen(false)}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-zinc-200 text-[11.5px] font-medium cursor-pointer active:scale-95 transition-all whitespace-nowrap"
-                    >
-                      No
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {inspectedCapture.mediaType === 'photo' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cap = inspectedCapture;
-                          setShareSheetOpen(false);
-                          setInfoSheetOpen(false);
-                          setInspectedCapture(null);
-                          onAnnotateCapture(cap, inspectedFullUrl || cap.thumbnailDataUrl || '');
-                        }}
-                        className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-zinc-100 text-[11px] sm:text-[12.5px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                        <span>Marcar</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShareSheetOpen(false);
-                        setInfoSheetOpen(false);
-                        setConfirmDeleteOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full bg-white/[0.06] hover:bg-rose-500/20 border border-white/[0.09] hover:border-rose-400/35 text-rose-300 hover:text-rose-200 text-[11px] sm:text-[12.5px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Eliminar</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={sharingBusy}
-                      onClick={async () => {
-                        setInfoSheetOpen(false);
-                        setShareSheetOpen(false);
-                        await handleNativeShareCaptures([inspectedCapture]);
-                      }}
-                      style={{
-                        background: uiTheme.activeBg,
-                        boxShadow: `0 2px 12px ${uiTheme.glow}`,
-                      }}
-                      className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-4 rounded-full text-white text-[11px] sm:text-[12.5px] font-semibold disabled:opacity-60 cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
-                    >
-                      <Share2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{sharingBusy ? 'Abriendo...' : 'Compartir'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInfoSheetOpen(false);
-                        setShareSheetOpen((v) => !v);
-                      }}
-                      aria-label="Más opciones"
-                      title="Más opciones (Guardar, Drive, Verificar, Enlace)"
-                      className={`w-8 sm:w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0 ${
-                        shareSheetOpen
-                          ? 'bg-white/20 border-white/25 text-white'
-                          : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.09] text-zinc-200'
-                      }`}
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
-                  </>
+                {inspectedCapture.mediaType === 'photo' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cap = inspectedCapture;
+                      setShareSheetOpen(false);
+                      setInfoSheetOpen(false);
+                      setInspectedCapture(null);
+                      onAnnotateCapture(cap, inspectedFullUrl || cap.thumbnailDataUrl || '');
+                    }}
+                    className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-zinc-100 text-[11px] sm:text-[12.5px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                    <span>Marcar</span>
+                  </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareSheetOpen(false);
+                    setInfoSheetOpen(false);
+                    setConfirmDeleteOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full bg-white/[0.06] hover:bg-rose-500/20 border border-white/[0.09] hover:border-rose-400/35 text-rose-300 hover:text-rose-200 text-[11px] sm:text-[12.5px] font-semibold cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Eliminar</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={sharingBusy}
+                  onClick={async () => {
+                    setInfoSheetOpen(false);
+                    setShareSheetOpen(false);
+                    await handleNativeShareCaptures([inspectedCapture]);
+                  }}
+                  style={{
+                    background: uiTheme.activeBg,
+                    boxShadow: `0 2px 12px ${uiTheme.glow}`,
+                  }}
+                  className="inline-flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-4 rounded-full text-white text-[11px] sm:text-[12.5px] font-semibold disabled:opacity-60 cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{sharingBusy ? 'Abriendo...' : 'Compartir'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInfoSheetOpen(false);
+                    setShareSheetOpen((v) => !v);
+                  }}
+                  aria-label="Más opciones"
+                  title="Más opciones (Guardar, Drive, Verificar, Enlace)"
+                  className={`w-8 sm:w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0 ${
+                    shareSheetOpen
+                      ? 'bg-white/20 border-white/25 text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.09] text-zinc-200'
+                  }`}
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
               </div>
             </header>
 
             {/* Full-Size Unobstructed Photo & Watermark Stage (~85% of screen) with Left/Right Swipe */}
             <div
               onTouchStart={(e) => {
-                if (shareSheetOpen || infoSheetOpen) return;
+                if (shareSheetOpen || infoSheetOpen || confirmDeleteOpen) return;
                 if (e.touches.length !== 1) {
                   swipeStartRef.current = null;
                   setSwipeDragging(false);
@@ -1924,6 +1912,58 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                       <span className="text-[13.5px] font-medium text-zinc-100 flex-1">
                         Copiar enlace de verificación
                       </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Centered Delete Confirmation Dialog */}
+            {confirmDeleteOpen && (
+              <div
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-5"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-xs rounded-2xl bg-[#111521] border border-white/[0.14] text-white p-5 shadow-2xl space-y-4 text-center"
+                >
+                  <div className="w-12 h-12 rounded-full bg-rose-500/15 border border-rose-400/30 text-rose-400 flex items-center justify-center mx-auto">
+                    <Trash2 className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-base font-bold text-white">
+                      {inspectedCapture.mediaType === 'video'
+                        ? '¿Eliminar este video?'
+                        : '¿Eliminar esta foto?'}
+                    </h4>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Esta acción eliminará la evidencia de la galería de forma permanente.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteOpen(false)}
+                      className="flex-1 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-sm font-semibold text-zinc-200 cursor-pointer active:scale-95 transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const id = inspectedCapture.id;
+                        const nextCap =
+                          filteredCaptures[currentIdx + 1] ||
+                          filteredCaptures[currentIdx - 1] ||
+                          null;
+                        setConfirmDeleteOpen(false);
+                        await onDeleteCapture(id);
+                        setInspectedCapture(nextCap);
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-bold text-white cursor-pointer active:scale-95 transition-all shadow-lg shadow-rose-950/50"
+                    >
+                      Eliminar
                     </button>
                   </div>
                 </div>

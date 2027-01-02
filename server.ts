@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = 3000;
 
-app.use(express.json({limit: '15mb'}));
+app.use(express.json({limit: '25mb'}));
 
 const sharedAi =
   process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
@@ -660,6 +660,235 @@ app.post('/api/webhooks/dispatch', async (req, res) => {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Error enviando webhook.';
     res.status(502).json({error: msg});
+  }
+});
+
+// 7b. Costa Sur Photo Album — Secure Google Apps Script Proxy (strict host + action allowlist)
+const COSTA_SUR_ALLOWED_ACTIONS = new Set([
+  'ping',
+  'inicializarEsquemaYPermisos',
+  'obtenerListaPdvsPublica',
+  'iniciarSesion',
+  'subirFoto',
+  'marcarNoAplica',
+  'eliminarFoto',
+  'actualizarEstadoFoto',
+  'obtenerImagenesBase64',
+  'estadoEmisionMensual',
+  'guardarPresentacionMensualDrive',
+]);
+
+const COSTA_SUR_VALID_SLOTS = [
+  'Aviso noche - Frente',
+  'Aviso noche - Lateral 1',
+  'Aviso noche - Lateral 2',
+  'Zona experiencia (sillas unicolor)',
+  'Parque infantil',
+  'Evidencia adicional',
+];
+
+function isValidAppsScriptUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'script.google.com' && host !== 'script.googleusercontent.com') {
+      return false;
+    }
+    if (parsed.username || parsed.password || parsed.port) return false;
+    const pathLower = parsed.pathname.toLowerCase();
+    return pathLower.startsWith('/macros/') || pathLower.startsWith('/a/');
+  } catch {
+    return false;
+  }
+}
+
+app.post('/api/costa-sur/proxy', async (req, res) => {
+  const {scriptUrl, action, payload} = (req.body || {}) as {
+    scriptUrl?: unknown;
+    action?: unknown;
+    payload?: unknown;
+  };
+
+  if (typeof scriptUrl !== 'string' || !isValidAppsScriptUrl(scriptUrl)) {
+    res.status(400).json({
+      ok: false,
+      error:
+        'URL de Google Apps Script inválida. Debe ser una URL HTTPS oficial de script.google.com (/macros/s/.../exec).',
+    });
+    return;
+  }
+
+  if (typeof action !== 'string' || !COSTA_SUR_ALLOWED_ACTIONS.has(action)) {
+    res.status(400).json({ok: false, error: 'Acción no permitida para el módulo Costa Sur.'});
+    return;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45_000);
+    const response = await fetch(scriptUrl.trim(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+        Accept: 'application/json, text/plain, */*',
+      },
+      body: JSON.stringify({
+        action,
+        payload: payload && typeof payload === 'object' ? payload : {},
+      }),
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    const text = await response.text();
+    try {
+      const parsed = JSON.parse(text) as {ok?: boolean; data?: unknown; error?: string};
+      res.status(response.ok ? 200 : 502).json(parsed);
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error:
+          'Google Apps Script devolvió una página HTML en lugar de JSON. Verifica que la implementación web esté publicada con acceso "Cualquier persona".',
+      });
+    }
+  } catch (err: unknown) {
+    const msg =
+      err instanceof Error && err.name === 'AbortError'
+        ? 'Tiempo de espera agotado al conectar con Google Apps Script.'
+        : 'No se pudo conectar con Google Apps Script.';
+    res.status(502).json({ok: false, error: msg});
+  }
+});
+
+// 7c. Costa Sur Photo Album — Gemini Vision Batch Photo Classifier (Server-side @google/genai)
+app.post('/api/costa-sur/analyze', async (req, res) => {
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      ok: false,
+      error: 'El clasificador IA requiere GEMINI_API_KEY configurada en Ajustes > Secretos.',
+    });
+    return;
+  }
+
+  const {imageBase64, mimeType, fileName, pdvs} = (req.body || {}) as {
+    imageBase64?: unknown;
+    mimeType?: unknown;
+    fileName?: unknown;
+    pdvs?: Array<{
+      codigo_pdv?: string;
+      nombre_pdv?: string;
+      ciudad?: string;
+      marca?: string;
+      palabras_clave_ocr?: string;
+    }>;
+  };
+
+  if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+    res.status(400).json({ok: false, error: 'Se requiere una imagen base64 válida.'});
+    return;
+  }
+
+  const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+  const safeMime =
+    typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+  const safeFileName = typeof fileName === 'string' ? fileName.slice(0, 140) : '';
+  const catalogList = (Array.isArray(pdvs) ? pdvs : [])
+    .slice(0, 60)
+    .map(
+      (p) =>
+        `${p.codigo_pdv || ''} | ${p.nombre_pdv || ''} (${p.ciudad || ''}, ${p.marca || 'POPSY'}) | Claves: ${p.palabras_clave_ocr || ''}`,
+    )
+    .join('\n');
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      generation_config: {thinking_level: 'low'},
+      system_instruction:
+        'Eres un clasificador fotográfico para el Distrito Costa Sur (heladerías Popsy y tiendas Juan Valdez). Identifica el punto de venta (PDV), la ranura exacta del álbum, el texto visible en la marca de agua y si la imagen necesita rotación en grados (0, 90, 180 o 270) para quedar derecha.',
+      input: [
+        {
+          type: 'image',
+          mime_type: safeMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Analiza esta foto de punto de venta. Nombre de archivo de referencia: "${safeFileName}".
+Catálogo de PDVs activos:
+${catalogList || 'Sin catálogo'}
+
+Ranuras permitidas (elige exactamente una):
+${COSTA_SUR_VALID_SLOTS.map((s) => `- ${s}`).join('\n')}
+
+Si no puedes identificar el PDV con certeza, devuelve "DESCONOCIDO" en codigo_pdv.`,
+        },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            codigo_pdv: {
+              type: 'string',
+              description: 'Código exacto del PDV del catálogo o "DESCONOCIDO".',
+            },
+            ranura: {
+              type: 'string',
+              description: 'Una de las 6 ranuras permitidas.',
+            },
+            rotacion_deg: {
+              type: 'integer',
+              description: 'Grados en sentido horario para enderezar la foto: 0, 90, 180 o 270.',
+            },
+            confianza: {
+              type: 'string',
+              description: 'ALTA, MEDIA o BAJA',
+            },
+            marca_agua: {
+              type: 'string',
+              description: 'Texto corto leído de la marca de agua o dirección visible.',
+            },
+          },
+          required: ['codigo_pdv', 'ranura', 'rotacion_deg', 'confianza', 'marca_agua'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim() || '{}';
+    const parsed = JSON.parse(raw) as {
+      codigo_pdv?: string;
+      ranura?: string;
+      rotacion_deg?: number;
+      confianza?: string;
+      marca_agua?: string;
+    };
+    const safeRot = [0, 90, 180, 270].includes(Number(parsed.rotacion_deg))
+      ? Number(parsed.rotacion_deg)
+      : 0;
+    const safeSlot = COSTA_SUR_VALID_SLOTS.includes(parsed.ranura || '')
+      ? parsed.ranura!
+      : 'Evidencia adicional';
+
+    res.json({
+      ok: true,
+      data: {
+        codigo_pdv: (parsed.codigo_pdv || 'DESCONOCIDO').trim() || 'DESCONOCIDO',
+        ranura: safeSlot,
+        rotacion_deg: safeRot,
+        confianza: parsed.confianza || 'MEDIA',
+        marca_agua: parsed.marca_agua || '',
+      },
+    });
+  } catch (err: unknown) {
+    console.error('Costa Sur AI analyze error:', err);
+    const msg = err instanceof Error ? err.message : 'Error al clasificar la foto con IA.';
+    res.status(502).json({ok: false, error: msg});
   }
 });
 

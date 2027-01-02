@@ -2,9 +2,11 @@ import React, {useState} from 'react';
 import type {User} from 'firebase/auth';
 import {
   ChevronRight,
+  ClipboardCheck,
   CloudOff,
   Download,
   HelpCircle,
+  Images,
   LayoutDashboard,
   LogOut,
   Palette,
@@ -45,6 +47,9 @@ interface LeftDrawerProps {
   onJoinTeam: (code: string) => Promise<boolean>;
   onOpenSettings: () => void;
   onOpenTeamspace: () => void;
+  onOpenPhotoAlbum: () => void;
+  onOpenChecklists: () => void;
+  unreadChecklistsCount?: number;
   onSignOut: () => void;
 }
 
@@ -76,6 +81,9 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   onJoinTeam,
   onOpenSettings,
   onOpenTeamspace,
+  onOpenPhotoAlbum,
+  onOpenChecklists,
+  unreadChecklistsCount = 0,
   onSignOut,
 }) => {
   const [modalMode, setModalMode] = useState<'none' | 'create' | 'edit' | 'join' | 'help'>('none');
@@ -212,6 +220,59 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                 Compartir App
               </span>
             </button>
+          </div>
+
+          {/* Módulos Operativos guardados en el menú: Álbum de Fotos + Checklists */}
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1 mb-1.5">
+              Módulos de Campo
+            </p>
+            <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPhotoAlbum();
+                }}
+                className="w-full min-h-[60px] flex items-center gap-3 px-3.5 py-3 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#C8105E] text-white flex items-center justify-center shrink-0">
+                  <Images className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-900 truncate">Álbum de Fotos</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Costa Sur · Popsy & Juan Valdez (.pptx)
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenChecklists();
+                }}
+                className="w-full min-h-[60px] flex items-center gap-3 px-3.5 py-3 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#00897B] text-white flex items-center justify-center shrink-0">
+                  <ClipboardCheck className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-900 truncate">Checklists</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Inspecciones, antes/después y hallazgos
+                  </p>
+                </div>
+                {unreadChecklistsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#D61F26] text-white text-[10px] font-extrabold leading-none shrink-0">
+                    {unreadChecklistsCount > 9 ? '9+' : unreadChecklistsCount}
+                  </span>
+                )}
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
           </div>
 
           {/* 3 Quick Toggles (Screenshot 3) */}

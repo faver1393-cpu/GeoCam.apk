@@ -19,6 +19,100 @@ function isRawCoordinateString(value: string): boolean {
 }
 
 /**
+ * Exact great-circle Haversine distance between two WGS-84 coordinates in meters.
+ */
+export function haversineDistanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Splits a full GPS address into two crisp, structured lines for the watermark:
+ *   - zoneLine (top): City, Department / Urban Sector (e.g. "Montería, Córdoba · Perímetro Urbano")
+ *   - streetLine (bottom): Exact street / avenue (e.g. "Avenida Calle 44")
+ */
+export function splitStructuredAddress(
+  address?: string,
+  city?: string,
+  state?: string,
+  streetAddress?: string,
+): {zoneLine: string; streetLine: string} {
+  const cleanAddr = (address || '').trim().replace(/[\s,]+$/, '');
+  const cleanCity = (city || '').trim();
+  const cleanState = (state || '').trim();
+  const cleanStreet = (streetAddress || '').trim();
+
+  if (!cleanAddr) {
+    const fallbackZone = [cleanCity, cleanState].filter(Boolean).join(', ');
+    return {zoneLine: fallbackZone, streetLine: cleanStreet};
+  }
+
+  const parts = cleanAddr
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 1) {
+    const zoneFallback = [cleanCity, cleanState].filter(Boolean).join(', ');
+    if (zoneFallback && zoneFallback.toLowerCase() !== cleanAddr.toLowerCase()) {
+      return {zoneLine: zoneFallback, streetLine: cleanAddr};
+    }
+    return {zoneLine: cleanAddr, streetLine: ''};
+  }
+
+  // First segment is normally the street/road (e.g. "Avenida Calle 44", "Carrera 15 #88-64")
+  const firstLooksLikeStreet =
+    Boolean(cleanStreet) ||
+    /^(calle|cl\.?|carrera|cra\.?|kr\.?|avenida|av\.?|diagonal|dg\.?|transversal|tv\.?|autopista|vía|via|km|manzana|mz|sector|corregimiento|vereda|c\.?\s*c\.?)/i.test(
+      parts[0],
+    ) ||
+    /\d/.test(parts[0]);
+
+  const streetLine = cleanStreet || (firstLooksLikeStreet ? parts[0] : '');
+  const remaining = firstLooksLikeStreet ? parts.slice(1) : parts;
+
+  // Build clean zone line (City, Department / Urban sector) without duplicating state or street
+  const zoneParts: string[] = [];
+  for (const seg of remaining) {
+    if (streetLine && seg.toLowerCase() === streetLine.toLowerCase()) continue;
+    // Drop trailing generic country if we already have 2+ local segments (e.g. Barrio + Ciudad)
+    if (/^colombia$/i.test(seg) && remaining.length >= 2) continue;
+    if (!zoneParts.some((z) => z.toLowerCase() === seg.toLowerCase())) {
+      zoneParts.push(seg);
+    }
+  }
+  if (
+    cleanState &&
+    !zoneParts.some((z) => z.toLowerCase().includes(cleanState.toLowerCase()))
+  ) {
+    zoneParts.push(cleanState);
+  }
+  if (
+    cleanCity &&
+    !zoneParts.some((z) => z.toLowerCase().includes(cleanCity.toLowerCase()))
+  ) {
+    zoneParts.unshift(cleanCity);
+  }
+
+  const zoneLine = zoneParts.join(', ');
+  return {
+    zoneLine: zoneLine || cleanAddr,
+    streetLine: zoneLine ? streetLine : '',
+  };
+}
+
+/**
  * Pure client-side Open Location Code (Plus Code, 10-char ~14m precision)
  * so Plus Codes always work locally on Android/Vercel without any backend.
  */
@@ -90,7 +184,9 @@ export function getClockDriftSeconds(): number {
 
 async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
   formattedAddress: string;
+  streetAddress: string;
   city: string;
+  state: string;
   country: string;
   postalCode: string;
   plusCode: string;
@@ -126,6 +222,7 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
       addr.state_district ||
       addr.state ||
       '';
+    const state = addr.state && addr.state.toLowerCase() !== city.toLowerCase() ? addr.state : '';
     const country = addr.country || '';
     const postalCode = addr.postcode || '';
 
@@ -155,6 +252,7 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
       parts.push(neighbourhood);
     }
     if (city) parts.push(city);
+    if (state) parts.push(state);
     if (country) parts.push(country);
 
     const formattedAddress =
@@ -171,7 +269,9 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
 
     return {
       formattedAddress,
+      streetAddress: streetPart,
       city,
+      state,
       country,
       postalCode,
       plusCode: encodePlusCode(lat, lng),
@@ -186,7 +286,9 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
 
 async function reverseGeocodeViaBigDataCloud(lat: number, lng: number): Promise<{
   formattedAddress: string;
+  streetAddress: string;
   city: string;
+  state: string;
   country: string;
   postalCode: string;
   plusCode: string;
@@ -214,13 +316,19 @@ async function reverseGeocodeViaBigDataCloud(lat: number, lng: number): Promise<
       };
     };
     const city = data.city || data.principalSubdivision || '';
+    const state =
+      data.principalSubdivision && data.principalSubdivision !== city
+        ? data.principalSubdivision
+        : '';
     const locality = data.locality && data.locality !== city ? data.locality : '';
     const country = data.countryName || '';
-    const parts = [locality, city, country].filter(Boolean);
+    const parts = [locality, city, state, country].filter(Boolean);
     if (parts.length === 0) return null;
     return {
       formattedAddress: parts.join(', '),
+      streetAddress: '',
       city,
+      state,
       country,
       postalCode: data.postcode || '',
       plusCode: encodePlusCode(lat, lng),
@@ -238,7 +346,9 @@ export async function reverseGeocodeServer(
   lng: number,
 ): Promise<{
   formattedAddress: string;
+  streetAddress: string;
   city: string;
+  state: string;
   country: string;
   postalCode: string;
   plusCode: string;
@@ -247,7 +357,9 @@ export async function reverseGeocodeServer(
   const plusCodeLocal = encodePlusCode(lat, lng);
   const fallback = {
     formattedAddress: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+    streetAddress: '',
     city: '',
+    state: '',
     country: '',
     postalCode: '',
     plusCode: plusCodeLocal,
@@ -262,7 +374,9 @@ export async function reverseGeocodeServer(
     } else if (res.ok && isJsonResponse(res)) {
       const data = (await res.json()) as {
         formattedAddress?: string;
+        streetAddress?: string;
         city?: string;
+        state?: string;
         country?: string;
         postalCode?: string;
         plusCode?: string;
@@ -275,7 +389,9 @@ export async function reverseGeocodeServer(
       } else if (data.formattedAddress && !isRawCoordinateString(data.formattedAddress)) {
         return {
           formattedAddress: data.formattedAddress,
+          streetAddress: data.streetAddress || '',
           city: data.city || '',
+          state: data.state || '',
           country: data.country || '',
           postalCode: data.postalCode || '',
           plusCode: data.plusCode || plusCodeLocal,
@@ -305,7 +421,7 @@ const OVERPASS_MIRRORS = [
 ];
 
 function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: boolean} {
-  const isBrand = /juan valdez|popsy|cookie\s*jaar/i.test(name);
+  const isBrand = /juan valdez|popsy|cookie\s*jaar|kokoriko/i.test(name);
   const isMall =
     /mall|department_store|shopping/i.test(typeHint) ||
     /centro comercial|c\.?\s*c\.?\s+|mall|plaza comercial|unicentro|andino|alamedas|buenavista|viva\s+|gran estación|titán|salitre|santafé|multiplaza|parque la colina|fontanar/i.test(
@@ -314,11 +430,13 @@ function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: 
   return {isBrand, isMall};
 }
 
+type RankedNearbyPlace = NearbyPlaceCandidate & {distanceM: number; isBrand: boolean};
+
 async function fetchNearbyPdvViaOverpass(
   lat: number,
   lng: number,
-): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
-  const query = `[out:json][timeout:4];(nwr(around:350,${lat},${lng})["name"]["shop"];nwr(around:350,${lat},${lng})["name"]["amenity"];nwr(around:350,${lat},${lng})["name"]["office"];nwr(around:350,${lat},${lng})["name"]["building"];nwr(around:350,${lat},${lng})["name"]["leisure"];nwr(around:350,${lat},${lng})["name"]["tourism"];nwr(around:350,${lat},${lng})["name"]["healthcare"];);out center 25;`;
+): Promise<RankedNearbyPlace[]> {
+  const query = `[out:json][timeout:4];(nwr(around:180,${lat},${lng})["name"]["shop"];nwr(around:180,${lat},${lng})["name"]["amenity"];nwr(around:180,${lat},${lng})["name"]["office"];nwr(around:180,${lat},${lng})["name"]["building"];nwr(around:180,${lat},${lng})["name"]["leisure"];nwr(around:180,${lat},${lng})["name"]["tourism"];nwr(around:180,${lat},${lng})["name"]["healthcare"];);out center 25;`;
 
   for (const endpoint of OVERPASS_MIRRORS.slice(0, 2)) {
     const controller = new AbortController();
@@ -342,7 +460,7 @@ async function fetchNearbyPdvViaOverpass(
       const elements = data.elements || [];
       if (elements.length === 0) return [];
 
-      const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+      const ranked: RankedNearbyPlace[] = [];
       for (const el of elements) {
         const tags = el.tags || {};
         const name = (tags.name || '').trim();
@@ -350,7 +468,7 @@ async function fetchNearbyPdvViaOverpass(
 
         const eLat = el.lat ?? el.center?.lat ?? lat;
         const eLng = el.lon ?? el.center?.lon ?? lng;
-        const dist = Math.hypot(eLat - lat, eLng - lng);
+        const distanceM = Math.round(haversineDistanceMeters(lat, lng, eLat, eLng));
         const typeHint = `${tags.shop || ''} ${tags.amenity || ''} ${tags.building || ''}`;
         const {isBrand, isMall} = classifyPlace(name, typeHint);
 
@@ -362,7 +480,7 @@ async function fetchNearbyPdvViaOverpass(
           tags.building ||
           'Cerca de tu ubicación';
 
-        ranked.push({name, subtitle, isMall, isBrand, dist});
+        ranked.push({name, subtitle, isMall, isBrand, distanceM});
       }
       return ranked;
     } catch {
@@ -381,13 +499,13 @@ async function fetchNearbyPdvViaOverpass(
 async function fetchNearbyPdvViaPhoton(
   lat: number,
   lng: number,
-): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
+): Promise<RankedNearbyPlace[]> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 5000);
+  const timer = window.setTimeout(() => controller.abort(), 4500);
   try {
     const url = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(
       String(lat),
-    )}&lon=${encodeURIComponent(String(lng))}&limit=15&radius=0.5`;
+    )}&lon=${encodeURIComponent(String(lng))}&limit=15&radius=0.35`;
     const res = await fetch(url, {
       headers: {Accept: 'application/json'},
       signal: controller.signal,
@@ -407,7 +525,7 @@ async function fetchNearbyPdvViaPhoton(
       }>;
     };
 
-    const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+    const ranked: RankedNearbyPlace[] = [];
     for (const feat of data.features || []) {
       const p = feat.properties || {};
       const name = (p.name || '').trim();
@@ -420,11 +538,11 @@ async function fetchNearbyPdvViaPhoton(
       const coords = feat.geometry?.coordinates;
       const eLng = typeof coords?.[0] === 'number' ? coords[0] : lng;
       const eLat = typeof coords?.[1] === 'number' ? coords[1] : lat;
-      const dist = Math.hypot(eLat - lat, eLng - lng);
+      const distanceM = Math.round(haversineDistanceMeters(lat, lng, eLat, eLng));
 
       const {isBrand, isMall} = classifyPlace(name, `${p.osm_key || ''} ${p.osm_value || ''}`);
       const subtitle = p.street || p.district || p.osm_value || p.city || 'Cerca de tu ubicación';
-      ranked.push({name, subtitle, isMall, isBrand, dist});
+      ranked.push({name, subtitle, isMall, isBrand, distanceM});
     }
     return ranked;
   } catch {
@@ -440,7 +558,7 @@ async function fetchNearbyPdvViaPhoton(
 async function fetchNearbyPdvViaArcGis(
   lat: number,
   lng: number,
-): Promise<Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}>> {
+): Promise<RankedNearbyPlace[]> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
@@ -448,7 +566,7 @@ async function fetchNearbyPdvViaArcGis(
       `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates` +
       `?f=json&location=${encodeURIComponent(`${lng},${lat}`)}` +
       `&category=${encodeURIComponent('POI,Shopping Center,Coffee Shop,Food,Shops and Service')}` +
-      `&maxLocations=18&outFields=PlaceName,Place_addr,Type`;
+      `&maxLocations=20&outFields=PlaceName,Place_addr,Type`;
     const res = await fetch(url, {
       headers: {Accept: 'application/json'},
       signal: controller.signal,
@@ -466,23 +584,22 @@ async function fetchNearbyPdvViaArcGis(
       }>;
     };
 
-    const ranked: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+    const ranked: RankedNearbyPlace[] = [];
     for (const cand of data.candidates || []) {
       const attrs = cand.attributes || {};
       const name = (attrs.PlaceName || cand.address || '').trim();
       if (!name || name.length < 2) continue;
       const cLng = typeof cand.location?.x === 'number' ? cand.location.x : lng;
       const cLat = typeof cand.location?.y === 'number' ? cand.location.y : lat;
-      const dist = Math.hypot(cLat - lat, cLng - lng);
-      // Keep candidates within ~1.1 km
-      if (dist > 0.01) continue;
+      const distanceM = Math.round(haversineDistanceMeters(lat, lng, cLat, cLng));
+      if (distanceM > 500) continue;
       const typeHint = (attrs.Type || '').trim();
       const {isBrand, isMall} = classifyPlace(name, typeHint);
       const subtitle =
         (attrs.Place_addr || '').trim() ||
         typeHint ||
         'Cerca de tu ubicación';
-      ranked.push({name, subtitle, isMall, isBrand, dist});
+      ranked.push({name, subtitle, isMall, isBrand, distanceM});
     }
     return ranked;
   } catch {
@@ -501,13 +618,14 @@ export async function fetchNearbyPdvServer(
   detectedMallName: string;
   nearbyPlaces: NearbyPlaceCandidate[];
 }> {
-  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  // 5 decimal places (~1.1 m grid) so walking 5–10 m triggers fresh real-time lookups
+  const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
   const empty = {detectedPlaceName: '', detectedMallName: '', nearbyPlaces: []};
   if (!forceRefresh && nearbyPdvCache.has(key)) {
     return nearbyPdvCache.get(key)!;
   }
   const failedAt = nearbyPdvFailedAt.get(key) || 0;
-  if (!forceRefresh && failedAt > 0 && Date.now() - failedAt < 20_000) {
+  if (!forceRefresh && failedAt > 0 && Date.now() - failedAt < 12_000) {
     return empty;
   }
 
@@ -557,30 +675,50 @@ export async function fetchNearbyPdvServer(
     ...(photonRes.status === 'fulfilled' ? photonRes.value : []),
   ];
 
-  const seen = new Set<string>();
-  const deduped: Array<NearbyPlaceCandidate & {dist: number; isBrand: boolean}> = [];
+  // Dedupe keeping the smallest measured distance for duplicate names
+  const bestByName = new Map<string, RankedNearbyPlace>();
   for (const item of combined) {
     const lower = item.name.toLowerCase();
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    deduped.push(item);
+    const existing = bestByName.get(lower);
+    if (!existing || item.distanceM < existing.distanceM) {
+      bestByName.set(lower, item);
+    }
   }
+  const deduped = Array.from(bestByName.values());
+
+  // Priority ranking:
+  // 1) Target brands (Popsy, Juan Valdez, Cookie Jaar, Kokoriko) within 150 m (closest first)
+  // 2) Ultra-close places within 20 m (closest first)
+  // 3) Shopping malls within 250 m (closest first)
+  // 4) Remaining places strictly by distance in meters
+  const tierOf = (p: RankedNearbyPlace): number => {
+    if (p.isBrand && p.distanceM <= 150) return 0;
+    if (p.distanceM <= 20) return 1;
+    if (p.isMall && p.distanceM <= 250) return 2;
+    if (p.isBrand) return 3;
+    return 4;
+  };
 
   deduped.sort((a, b) => {
-    if (a.isBrand !== b.isBrand) return a.isBrand ? -1 : 1;
-    if (a.isMall !== b.isMall) return a.isMall ? -1 : 1;
-    return a.dist - b.dist;
+    const ta = tierOf(a);
+    const tb = tierOf(b);
+    if (ta !== tb) return ta - tb;
+    return a.distanceM - b.distanceM;
   });
 
   if (deduped.length > 0) {
-    const topRanked = deduped.slice(0, 12);
-    const nearbyPlaces: NearbyPlaceCandidate[] = topRanked.map(({name, subtitle, isMall}) => ({
-      name,
-      subtitle,
-      isMall,
-    }));
-    const brandMatch = topRanked.find((p) => p.isBrand);
-    const mallMatch = topRanked.find((p) => p.isMall);
+    const topRanked = deduped.slice(0, 15);
+    const nearbyPlaces: NearbyPlaceCandidate[] = topRanked.map(
+      ({name, subtitle, isMall, isBrand, distanceM}) => ({
+        name,
+        subtitle,
+        isMall,
+        isBrand,
+        distanceM,
+      }),
+    );
+    const brandMatch = topRanked.find((p) => p.isBrand && p.distanceM <= 180);
+    const mallMatch = topRanked.find((p) => p.isMall && p.distanceM <= 260);
     const detectedMallName = mallMatch?.name || '';
     const detectedPlaceName = brandMatch?.name || detectedMallName || nearbyPlaces[0]?.name || '';
 

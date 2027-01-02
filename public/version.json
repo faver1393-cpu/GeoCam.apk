@@ -1,15 +1,15 @@
 {
   "app": "GeoCam",
-  "version": "2.6.3",
-  "build": "20261228.21",
+  "version": "2.6.7",
+  "build": "20270101.04",
   "channel": "production",
   "mandatory": true,
-  "releasedAt": "2026-12-28T09:50:00-05:00",
+  "releasedAt": "2027-01-01T17:15:00-05:00",
   "vercelUrl": "https://geocam-android-studio.vercel.app",
-  "notes": "Compartir App mejorado con imagen de presentación de GeoCam, descripción y apertura nativa de Android (WhatsApp y más).",
+  "notes": "Álbum de Fotos Costa Sur conectado automáticamente sin solicitar URL, y nuevo creador automático en Google Drive para que nuevos usuarios generen su propio documento con las 4 hojas (Config, PDVs, Fotos y Emisiones).",
   "changes": [
-    "Se agregó: tarjeta visual promocional de GeoCam al tocar \"Compartir App\" con resumen de funciones y enlace directo al APK.",
-    "Se corrigió: ahora abre directamente el menú nativo de compartir de Android (WhatsApp, correo, Telegram, etc.) dentro del APK.",
-    "Se mejoró: actualizaciones automáticas obligatorias con lista clara de novedades."
+    "Se configuró: conexión directa y automática al servidor oficial del Álbum de Fotos (Distrito Costa Sur) sin tener que pegar la URL.",
+    "Se agregó: creador automático en Google Drive para nuevos usuarios o distritos que genera su carpeta raíz, subcarpetas Fotos/Presentaciones y Google Sheets con estructura completa (Config, PDVs, Fotos y Emisiones).",
+    "Se agregó: plantilla lista de Codigo.gs copiable en 1 clic y descarga .xlsx sin conexión desde 'Mi Documento' en Álbum de Fotos."
   ]
 }

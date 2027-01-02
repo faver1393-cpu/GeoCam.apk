@@ -4,6 +4,7 @@ export type CameraMode = 'reports' | 'video' | 'photo' | 'attendance' | 'checkli
 
 export type AppSection =
   | 'camera'
+  | 'photo_album'
   | 'teamspace'
   | 'attendance'
   | 'checklists'
@@ -82,6 +83,25 @@ export interface CorporateProfile {
   avatarDataUrl: string;
 }
 
+export type WatermarkSectionKey =
+  | 'place'
+  | 'time'
+  | 'location'
+  | 'postal'
+  | 'company'
+  | 'weather';
+
+export const DEFAULT_WATERMARK_SECTION_ORDER: WatermarkSectionKey[] = [
+  'place',
+  'time',
+  'location',
+  'postal',
+  'company',
+  'weather',
+];
+
+export type PhotoCodePositionOption = 'right' | 'left' | 'bottom';
+
 export interface WatermarkTemplate {
   id: TemplatePresetId;
   customTemplateId?: string;
@@ -95,6 +115,8 @@ export interface WatermarkTemplate {
   adaptiveSync?: boolean;
   position: StampPositionOption;
   fontScale: StampFontScaleOption;
+  sectionOrder?: WatermarkSectionKey[];
+  photoCodePosition?: PhotoCodePositionOption;
   // All 15 switches from Timemark Android Template Editor
   showLogo: boolean;
   logoDataUrl: string;
@@ -157,6 +179,8 @@ export interface NearbyPlaceCandidate {
   name: string;
   subtitle?: string;
   isMall?: boolean;
+  isBrand?: boolean;
+  distanceM?: number;
 }
 
 export interface TelemetrySnapshot {
@@ -169,7 +193,9 @@ export interface TelemetrySnapshot {
   altitudeM: number | null;
   azimuthDeg: number | null;
   address: string;
+  streetAddress?: string;
   city: string;
+  state?: string;
   postalCode?: string;
   plusCode?: string;
   detectedPlaceName?: string;
@@ -397,7 +423,7 @@ export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
   templateOrientation: 'auto',
   showOfficialStamp: false,
   officialStampText: 'Verificado por GeoCam',
-  photoCodeLateral: false,
+  photoCodeLateral: true,
   language: 'es',
   aspectRatio: '3:4',
   filter: 'none',
@@ -436,6 +462,8 @@ function makeTemplate(
     adaptiveSync: true,
     position: 'bottom_left',
     fontScale: 'md',
+    sectionOrder: [...DEFAULT_WATERMARK_SECTION_ORDER],
+    photoCodePosition: 'right',
     showLogo: false,
     logoDataUrl: '',
     showCompany: false,
@@ -450,7 +478,7 @@ function makeTemplate(
     showLocation: true,
     showCoordinates: false,
     coordFormat: 'decimal',
-    showWeather: false,
+    showWeather: true,
     showMiniMap: false,
     showAltitude: false,
     showCompass: false,

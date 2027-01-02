@@ -49,6 +49,7 @@ import {
   getEstimatedNetworkDate,
   loadStaticMiniMapImage,
   resolveSmartPdvName,
+  splitStructuredAddress,
 } from '../lib/telemetry';
 import {
   createThumbnailDataUrl,
@@ -58,6 +59,7 @@ import {
 } from '../lib/watermarkRenderer';
 import {
   BusinessCardFooterBar,
+  getBrandAccentSpec,
   isCorporateBrandTemplate,
   LiveWatermarkHud,
   resolveBusinessCardLogo,
@@ -113,6 +115,13 @@ interface CameraViewProps {
     phase?: ChecklistPhotoPhase;
   } | null;
   onClearChecklistBinding?: () => void;
+  albumBinding?: {
+    codigoPdv: string;
+    nombrePdv: string;
+    marca: 'POPSY' | 'JUAN_VALDEZ';
+    ranura: string;
+  } | null;
+  onClearAlbumBinding?: () => void;
   attendanceNextLabel?: string;
   onCaptureComplete: (capture: FieldCapture, stampedBlob: Blob) => Promise<void>;
   onOpenDrawer: () => void;
@@ -185,6 +194,8 @@ export const CameraView: React.FC<CameraViewProps> = ({
   previewCode,
   checklistBinding,
   onClearChecklistBinding,
+  albumBinding,
+  onClearAlbumBinding,
   attendanceNextLabel,
   onCaptureComplete,
   onOpenDrawer,
@@ -1745,6 +1756,32 @@ export const CameraView: React.FC<CameraViewProps> = ({
         </div>
       )}
 
+      {/* Optional Costa Sur Photo Album Slot Binding Banner */}
+      {albumBinding && (
+        <div
+          className={`px-4 py-2 flex items-center justify-between gap-2 text-xs text-white shrink-0 ${
+            albumBinding.marca === 'JUAN_VALDEZ' ? 'bg-[#B30838]' : 'bg-[#C8105E]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Store className="w-4 h-4 shrink-0" />
+            <span className="truncate font-semibold">
+              ÁLBUM COSTA SUR · <strong>{albumBinding.nombrePdv}</strong> · {albumBinding.ranura}
+            </span>
+          </div>
+          {onClearAlbumBinding && (
+            <button
+              type="button"
+              onClick={onClearAlbumBinding}
+              aria-label="Cancelar vinculación con Álbum de Fotos"
+              className="p-1 rounded hover:bg-black/20 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Optical Viewfinder + Optional Live White Business Card Footer */}
       <div className="flex-1 min-h-0 flex flex-col bg-black overflow-hidden">
         <div
@@ -2022,59 +2059,103 @@ export const CameraView: React.FC<CameraViewProps> = ({
           </div>
 
           {/* Live Watermark HUD Preview (all presets + 4-corner positioning, tap to edit) */}
-          {template.id !== 'none' && (
-            <div
-              onClick={(e) => {
-                if (cameraState === 'fallback') return;
-                e.stopPropagation();
-                onOpenTemplateEditor();
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && cameraState !== 'fallback' && onOpenTemplateEditor()}
-              className={`absolute left-0 right-0 z-10 px-3.5 flex transition-opacity ${
-                cameraState === 'fallback'
-                  ? 'pointer-events-none opacity-20'
-                  : 'cursor-pointer opacity-100'
-              } ${
-                template.position === 'top_left' || template.position === 'top_right'
-                  ? template.bgStyle === 'transparent'
-                    ? 'top-0 pt-2.5 pb-4'
-                    : template.bgStyle === 'translucent'
-                    ? 'top-0 pt-2.5 pb-6 bg-gradient-to-b from-black/35 via-black/10 to-transparent'
-                    : 'top-0 pt-3 pb-10 bg-gradient-to-b from-black/65 via-black/30 to-transparent'
-                  : template.bgStyle === 'transparent'
-                  ? 'bottom-0 pt-4 pb-2.5'
-                  : template.bgStyle === 'translucent'
-                  ? 'bottom-0 pt-6 pb-2.5 bg-gradient-to-t from-black/40 via-black/12 to-transparent'
-                  : 'bottom-0 pt-12 pb-3 bg-gradient-to-t from-black/70 via-black/30 to-transparent'
-              } ${
-                isCorporateBrandTemplate(template.id)
-                  ? 'justify-start pr-3.5'
-                  : template.position === 'bottom_right' || template.position === 'top_right'
-                  ? 'justify-end pr-14'
-                  : 'justify-start pr-14'
-              }`}
-            >
-              <div
-                className={`${
-                  isCorporateBrandTemplate(template.id) ? 'w-full' : 'max-w-md w-full'
-                } flex`}
-              >
-                <LiveWatermarkHud
-                  template={mode === 'attendance' ? {...template, id: 'clock_in'} : template}
-                  telemetry={{
-                    ...telemetry,
-                    networkTimeIso: liveClockNow.toISOString(),
-                  }}
-                  authorName={authorName}
-                  projectName={activeProject?.name || 'Proyecto General'}
-                  previewCode={previewCode}
-                  attendanceBadgeOverride={mode === 'attendance' ? attendanceNextLabel : undefined}
-                />
-              </div>
-            </div>
-          )}
+          {template.id !== 'none' &&
+            (() => {
+              const effectivePhotoCodePos =
+                template.photoCodePosition || (settings.photoCodeLateral === false ? 'bottom' : 'right');
+              const isLateralCode = template.showPhotoCode && effectivePhotoCodePos !== 'bottom';
+              const brandAccent = getBrandAccentSpec(template).primary;
+
+              return (
+                <>
+                  {/* Vertical Lateral Photo Verification Code (Left or Right edge) */}
+                  {isLateralCode && (
+                    <div
+                      onClick={(e) => {
+                        if (cameraState === 'fallback') return;
+                        e.stopPropagation();
+                        onOpenTemplateEditor();
+                      }}
+                      className={`absolute bottom-2.5 z-20 flex items-center gap-1 text-[10px] font-mono-tabular font-semibold text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] select-none ${
+                        cameraState === 'fallback'
+                          ? 'pointer-events-none opacity-20'
+                          : 'cursor-pointer opacity-100'
+                      } ${effectivePhotoCodePos === 'left' ? 'left-1.5' : 'right-1.5'}`}
+                      style={{
+                        writingMode: 'vertical-rl',
+                        transform: 'rotate(180deg)',
+                      }}
+                    >
+                      <ShieldCheck className="w-3 h-3 shrink-0" style={{color: brandAccent}} />
+                      <span className="tracking-tight">Código de Foto: {previewCode}</span>
+                    </div>
+                  )}
+
+                  <div
+                    onClick={(e) => {
+                      if (cameraState === 'fallback') return;
+                      e.stopPropagation();
+                      onOpenTemplateEditor();
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) =>
+                      e.key === 'Enter' && cameraState !== 'fallback' && onOpenTemplateEditor()
+                    }
+                    className={`absolute left-0 right-0 z-10 flex transition-opacity ${
+                      cameraState === 'fallback'
+                        ? 'pointer-events-none opacity-20'
+                        : 'cursor-pointer opacity-100'
+                    } ${
+                      effectivePhotoCodePos === 'left' && isLateralCode
+                        ? 'pl-7 pr-3.5'
+                        : effectivePhotoCodePos === 'right' && isLateralCode
+                        ? 'pl-3.5 pr-7'
+                        : 'px-3.5'
+                    } ${
+                      template.position === 'top_left' || template.position === 'top_right'
+                        ? template.bgStyle === 'transparent'
+                          ? 'top-0 pt-2 pb-4'
+                          : template.bgStyle === 'translucent'
+                          ? 'top-0 pt-2 pb-6 bg-gradient-to-b from-black/35 via-black/10 to-transparent'
+                          : 'top-0 pt-2.5 pb-10 bg-gradient-to-b from-black/65 via-black/30 to-transparent'
+                        : template.bgStyle === 'transparent'
+                        ? 'bottom-0 pt-3 pb-1.5'
+                        : template.bgStyle === 'translucent'
+                        ? 'bottom-0 pt-5 pb-1.5 bg-gradient-to-t from-black/40 via-black/12 to-transparent'
+                        : 'bottom-0 pt-10 pb-2 bg-gradient-to-t from-black/70 via-black/30 to-transparent'
+                    } ${
+                      isCorporateBrandTemplate(template.id)
+                        ? 'justify-start'
+                        : template.position === 'bottom_right' || template.position === 'top_right'
+                        ? 'justify-end'
+                        : 'justify-start'
+                    }`}
+                  >
+                    <div
+                      className={`${
+                        isCorporateBrandTemplate(template.id) ? 'w-full' : 'max-w-md w-full'
+                      } flex`}
+                    >
+                      <LiveWatermarkHud
+                        template={mode === 'attendance' ? {...template, id: 'clock_in'} : template}
+                        telemetry={{
+                          ...telemetry,
+                          networkTimeIso: liveClockNow.toISOString(),
+                        }}
+                        authorName={authorName}
+                        projectName={activeProject?.name || 'Proyecto General'}
+                        previewCode={previewCode}
+                        photoCodePosition={effectivePhotoCodePos}
+                        attendanceBadgeOverride={
+                          mode === 'attendance' ? attendanceNextLabel : undefined
+                        }
+                      />
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
         </div>
 
         {/* Live White Bottom Business Card Footer ("Tarjeta de Visita") — matches burned capture 1:1 */}
@@ -2270,71 +2351,137 @@ export const CameraView: React.FC<CameraViewProps> = ({
               {telemetry.weather && <div>Clima: {telemetry.weather}</div>}
             </div>
 
-            {/* Nearby Places / Malls 1-Tap Quick Suggestions */}
+            {/* Compact Nearby Places Dropdown (prioritizing Popsy, Juan Valdez, Cookie Jaar, Kokoriko & nearest meters) */}
             {(() => {
               const smartSuggestion = resolveSmartPdvName(
                 template.id,
                 telemetry.detectedPlaceName,
                 telemetry.detectedMallName,
               );
-              const suggestions: string[] = [];
-              if (smartSuggestion) suggestions.push(smartSuggestion);
+
+              interface DropdownPlaceOption {
+                value: string;
+                label: string;
+                isRecommended?: boolean;
+              }
+
+              const options: DropdownPlaceOption[] = [];
+              const seen = new Set<string>();
+              const pushOption = (value: string, label: string, isRecommended = false) => {
+                const key = value.trim().toLowerCase();
+                if (!key || seen.has(key)) return;
+                seen.add(key);
+                options.push({value: value.trim(), label, isRecommended});
+              };
+
+              // 1. Closest target brand or smart recommended place first
+              const nearestBrand = (telemetry.nearbyPlaces || []).find((p) => p.isBrand);
+              if (nearestBrand) {
+                const distTxt =
+                  typeof nearestBrand.distanceM === 'number'
+                    ? ` · ~${nearestBrand.distanceM} m`
+                    : '';
+                pushOption(
+                  nearestBrand.name,
+                  `★ ${nearestBrand.name}${distTxt} (Recomendado)`,
+                  true,
+                );
+              }
+              if (smartSuggestion) {
+                pushOption(smartSuggestion, `★ ${smartSuggestion} (Recomendado)`, options.length === 0);
+              }
+
+              // 2. Priority brand + mall suggestions (Popsy, Juan Valdez, Popsy + Cookie Jaar, Kokoriko)
               if (telemetry.detectedMallName) {
-                for (const prefix of ['Juan Valdez', 'Popsy', 'Popsy + Cookie Jaar']) {
-                  const cleanMall = telemetry.detectedMallName
-                    .replace(/^(centro comercial|c\.?c\.?|mall|plaza comercial)\s+/i, '')
-                    .trim();
-                  if (cleanMall) {
+                const cleanMall = telemetry.detectedMallName
+                  .replace(/^(centro comercial|c\.?c\.?|mall|plaza comercial)\s+/i, '')
+                  .trim();
+                if (cleanMall) {
+                  for (const prefix of ['Popsy', 'Juan Valdez', 'Popsy + Cookie Jaar', 'Kokoriko']) {
                     const combo = `${prefix} ${cleanMall}`;
-                    if (!suggestions.includes(combo)) suggestions.push(combo);
+                    pushOption(combo, `${combo} (Sede en ${cleanMall})`);
                   }
                 }
               }
+
+              // 3. Remaining nearby places sorted by brand priority + distance (meters)
               for (const place of telemetry.nearbyPlaces || []) {
-                if (place.name && !suggestions.includes(place.name)) {
-                  suggestions.push(place.name);
-                }
+                if (!place.name) continue;
+                const distTxt =
+                  typeof place.distanceM === 'number' ? ` · ~${place.distanceM} m` : '';
+                const tag = place.isBrand ? '★ ' : place.isMall ? 'C.C. · ' : '';
+                pushOption(place.name, `${tag}${place.name}${distTxt}`);
               }
 
+              const recommendedOpt = options[0] || null;
+              const currentMatchesOption = options.some(
+                (o) => o.value.toLowerCase() === pdvDraft.trim().toLowerCase(),
+              );
+
               return (
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <p className="text-[11px] font-bold text-slate-600">
-                      Lugares cercanos detectados (toca para elegir):
-                    </p>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="geocam-nearby-select"
+                      className="text-[11px] font-bold text-slate-600"
+                    >
+                      Lugares cercanos (Popsy · Juan Valdez · Kokoriko):
+                    </label>
                     <button
                       type="button"
                       onClick={handleManualNearbyRefresh}
                       className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer shrink-0"
                     >
-                      {refreshingNearby ? 'Buscando lugares...' : 'Actualizar lugares'}
+                      {refreshingNearby ? 'Buscando...' : 'Actualizar'}
                     </button>
                   </div>
-                  {suggestions.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {suggestions.slice(0, 12).map((name) => {
-                        const selected = pdvDraft.trim().toLowerCase() === name.toLowerCase();
-                        return (
-                          <button
-                            key={name}
-                            type="button"
-                            onClick={() => setPdvDraft(name)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                              selected
-                                ? 'bg-blue-700 text-white border-blue-700'
-                                : 'bg-blue-50/70 text-blue-900 border-blue-200 hover:bg-blue-100'
-                            }`}
-                          >
-                            {name}
-                          </button>
-                        );
-                      })}
-                    </div>
+
+                  {options.length > 0 ? (
+                    <>
+                      <select
+                        id="geocam-nearby-select"
+                        value={
+                          currentMatchesOption
+                            ? options.find(
+                                (o) => o.value.toLowerCase() === pdvDraft.trim().toLowerCase(),
+                              )?.value || ''
+                            : ''
+                        }
+                        onChange={(e) => {
+                          if (e.target.value) setPdvDraft(e.target.value);
+                        }}
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 cursor-pointer"
+                      >
+                        <option value="">
+                          — Seleccionar lugar cercano ({options.length} detectados) —
+                        </option>
+                        {options.slice(0, 18).map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      {recommendedOpt && (
+                        <button
+                          type="button"
+                          onClick={() => setPdvDraft(recommendedOpt.value)}
+                          className="w-full flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-left text-[11px] text-emerald-900 hover:bg-emerald-100 transition-colors cursor-pointer"
+                        >
+                          <span className="truncate font-semibold">
+                            Más cercano: {recommendedOpt.value}
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-700 shrink-0">
+                            Usar
+                          </span>
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                       {refreshingNearby
-                        ? 'Buscando locales, tiendas y centros comerciales cercanos a tu GPS...'
-                        : 'Toca Actualizar lugares para buscar tiendas, locales y centros comerciales cerca de tu GPS.'}
+                        ? 'Buscando locales Popsy, Juan Valdez, Kokoriko y comercios cercanos...'
+                        : 'Toca Actualizar para listar los locales más cercanos a tu ubicación GPS.'}
                     </p>
                   )}
                 </div>
@@ -2350,7 +2497,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   type="text"
                   value={pdvDraft}
                   onChange={(e) => setPdvDraft(e.target.value)}
-                  placeholder="Ej. Popsy Unicentro · Juan Valdez Andino"
+                  placeholder="Ej. Popsy Alamedas · Juan Valdez · Kokoriko"
                   className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
                 />
                 <VoiceDictationButton
@@ -2361,17 +2508,36 @@ export const CameraView: React.FC<CameraViewProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Dirección estampada
-              </label>
-              <input
-                type="text"
-                value={addressDraft}
-                onChange={(e) => setAddressDraft(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
-              />
-            </div>
+            {/* Read-only verified GPS address — strictly non-editable */}
+            {(() => {
+              const {zoneLine, streetLine} = splitStructuredAddress(
+                telemetry.address || addressDraft,
+                telemetry.city,
+                telemetry.state,
+                telemetry.streetAddress,
+              );
+              return (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-slate-600">
+                      Ubicación y dirección GPS verificada
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                      <Lock className="w-2.5 h-2.5" />
+                      No editable
+                    </span>
+                  </div>
+                  <div className="w-full rounded-xl border border-slate-200 bg-slate-100/90 px-3 py-2.5 text-xs text-slate-700 space-y-0.5 select-none">
+                    {zoneLine && (
+                      <p className="font-bold text-slate-900 leading-snug">{zoneLine}</p>
+                    )}
+                    <p className="text-slate-600 leading-snug">
+                      {streetLine || telemetry.address || 'Obteniendo dirección exacta por GPS...'}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex gap-2 pt-1">
               <button
@@ -2387,7 +2553,6 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   if (onSetCurrentPdv && pdvDraft.trim()) {
                     onSetCurrentPdv(pdvDraft.trim());
                   }
-                  onOverrideAddress(addressDraft.trim());
                   setLocationModalOpen(false);
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold cursor-pointer"

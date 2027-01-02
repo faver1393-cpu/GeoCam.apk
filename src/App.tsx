@@ -9,6 +9,7 @@ import {
   CloudUpload,
   Copy,
   FileText,
+  Images,
   LayoutDashboard,
   RefreshCw,
   Settings,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_CAMERA_SETTINGS,
+  DEFAULT_WATERMARK_SECTION_ORDER,
   TEMPLATE_PRESETS,
   type AppSection,
   type AttendanceEventType,
@@ -79,6 +81,7 @@ import {
   generatePhotoCode14,
   getClockDriftSeconds,
   getEstimatedNetworkDate,
+  haversineDistanceMeters,
   resolveSmartPdvName,
   reverseGeocodeServer,
 } from './lib/telemetry';
@@ -102,6 +105,11 @@ import {AttendanceMode} from './components/AttendanceMode';
 import {VerificationCenter} from './components/VerificationCenter';
 import {ReportsExportView} from './components/ReportsExportView';
 import {SettingsView} from './components/SettingsView';
+import {
+  PhotoAlbumView,
+  type AlbumCameraBinding,
+  type PendingAlbumCapture,
+} from './components/PhotoAlbumView';
 import {
   LocalCardSetupModal,
   ONBOARDING_RESUME_WORKSPACE_KEY,
@@ -257,6 +265,13 @@ function hydrateTemplate(parsed: Partial<WatermarkTemplate>): WatermarkTemplate 
   const isBrand = isCorporateBrandTemplate(base.id);
   const needsBrandCardUpgrade = isBrand && parsed.businessCard?.showPhone === undefined;
   const customCardLogo = parsed.businessCard?.logoDataUrl || '';
+  const isNone = base.id === 'none';
+
+  const rawOrder = Array.isArray(parsed.sectionOrder) ? parsed.sectionOrder : [];
+  const hydratedOrder = [...rawOrder];
+  for (const key of DEFAULT_WATERMARK_SECTION_ORDER) {
+    if (!hydratedOrder.includes(key)) hydratedOrder.push(key);
+  }
 
   return {
     ...base,
@@ -268,6 +283,17 @@ function hydrateTemplate(parsed: Partial<WatermarkTemplate>): WatermarkTemplate 
           showPersonName: false,
         }
       : {}),
+    // Mandatory evidence fields are always enabled on active templates
+    ...(isNone
+      ? {}
+      : {
+          showTime: true,
+          showLocation: true,
+          showWeather: true,
+          showPhotoCode: true,
+        }),
+    sectionOrder: hydratedOrder,
+    photoCodePosition: parsed.photoCodePosition || 'right',
     customFields: Array.isArray(parsed.customFields)
       ? parsed.customFields
       : base.customFields.map((f) => ({...f})),
@@ -435,6 +461,8 @@ export default function App() {
     eventType: AttendanceEventType;
     label: string;
   } | null>(null);
+  const [albumBinding, setAlbumBinding] = useState<AlbumCameraBinding | null>(null);
+  const [pendingAlbumCapture, setPendingAlbumCapture] = useState<PendingAlbumCapture | null>(null);
   const [verifyTargetCapture, setVerifyTargetCapture] = useState<FieldCapture | null>(null);
   const [annotateTarget, setAnnotateTarget] = useState<{
     capture: FieldCapture;
@@ -477,7 +505,9 @@ export default function App() {
     altitudeM: null,
     azimuthDeg: null,
     address: 'Buscando ubicación GPS...',
+    streetAddress: '',
     city: '',
+    state: '',
     postalCode: '',
     plusCode: '',
     detectedPlaceName: '',
@@ -822,7 +852,22 @@ export default function App() {
     setSettings((prev) => ({...prev, ...patch}));
   }, []);
 
-  const handleChangeTemplate = useCallback((next: WatermarkTemplate) => {
+  const handleChangeTemplate = useCallback((rawNext: WatermarkTemplate) => {
+    const next: WatermarkTemplate =
+      rawNext.id === 'none'
+        ? rawNext
+        : {
+            ...rawNext,
+            showTime: true,
+            showLocation: true,
+            showWeather: true,
+            showPhotoCode: true,
+            sectionOrder:
+              Array.isArray(rawNext.sectionOrder) && rawNext.sectionOrder.length > 0
+                ? rawNext.sectionOrder
+                : [...DEFAULT_WATERMARK_SECTION_ORDER],
+            photoCodePosition: rawNext.photoCodePosition || 'right',
+          };
     setTemplate(next);
     // Mirror Tarjeta de Visita contact edits back into CorporateProfile so all 3 brand templates stay in sync
     if (next.businessCard) {
@@ -949,8 +994,11 @@ export default function App() {
   const resolveLocationMetadata = useCallback(
     async (latitude: number, longitude: number, force = false) => {
       const last = lastGeoLookupRef.current;
-      const distMoved = last ? Math.hypot(latitude - last.lat, longitude - last.lng) : 999;
-      if (!force && last && distMoved <= 0.0004 && Date.now() - last.at <= 120_000) {
+      // Real-time 5–10 meter movement threshold (7m triggers immediate GPS address & nearby place refresh)
+      const distMeters = last
+        ? haversineDistanceMeters(last.lat, last.lng, latitude, longitude)
+        : 9999;
+      if (!force && last && distMeters < 7 && Date.now() - last.at <= 25_000) {
         return;
       }
       lastGeoLookupRef.current = {lat: latitude, lng: longitude, at: Date.now()};
@@ -965,12 +1013,21 @@ export default function App() {
         nearby.nearbyPlaces.length > 0
           ? nearby.nearbyPlaces
           : geo.premiseName
-          ? [{name: geo.premiseName, subtitle: geo.city || geo.formattedAddress, isMall: /centro comercial|mall|unicentro|plaza/i.test(geo.premiseName), isBrand: /juan valdez|popsy|cookie/i.test(geo.premiseName)}]
+          ? [
+              {
+                name: geo.premiseName,
+                subtitle: geo.city || geo.formattedAddress,
+                isMall: /centro comercial|mall|unicentro|plaza/i.test(geo.premiseName),
+                isBrand: /juan valdez|popsy|cookie\s*jaar|kokoriko/i.test(geo.premiseName),
+              },
+            ]
           : [];
       setTelemetry((prev) => ({
         ...prev,
         address: geo.formattedAddress,
+        streetAddress: geo.streetAddress || '',
         city: geo.city || prev.city,
+        state: geo.state || prev.state || '',
         postalCode: geo.postalCode || prev.postalCode || '',
         plusCode: geo.plusCode || prev.plusCode || '',
         detectedPlaceName:
@@ -1132,7 +1189,7 @@ export default function App() {
         resolveLocationMetadata(latitude, longitude, false);
       },
       () => {},
-      {enableHighAccuracy: true, maximumAge: 10000},
+      {enableHighAccuracy: true, maximumAge: 3000, timeout: 8000},
     );
 
     const handleOrientation = (ev: DeviceOrientationEvent) => {
@@ -1775,6 +1832,29 @@ export default function App() {
         setChecklistBinding(null);
         setSection('checklists');
       }
+    } else if (albumBinding && capture.mediaType === 'photo') {
+      let fullDataUrl = capture.thumbnailDataUrl || '';
+      if (stampedBlob) {
+        try {
+          fullDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('read_err'));
+            reader.readAsDataURL(stampedBlob);
+          });
+        } catch {
+          // fallback to thumbnailDataUrl
+        }
+      }
+      setPendingAlbumCapture({
+        binding: albumBinding,
+        capture,
+        dataUrl: fullDataUrl,
+        plusCode: telemetry.plusCode || '',
+      });
+      showToast(`Foto lista para "${albumBinding.ranura}" en Álbum de Fotos.`);
+      setAlbumBinding(null);
+      setSection('photo_album');
     } else {
       showToast(
         `${capture.mediaType === 'video' ? 'Video' : 'Foto'} guardada · Código ${capture.photoCode}`,
@@ -2097,9 +2177,10 @@ export default function App() {
 
   const NAV_ITEMS: Array<{id: AppSection; label: string; icon: React.ComponentType<{className?: string}>}> = [
     {id: 'camera', label: 'Cámara', icon: Camera},
+    {id: 'photo_album', label: 'Álbum de Fotos', icon: Images},
+    {id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
     {id: 'teamspace', label: 'Teamspace', icon: LayoutDashboard},
     {id: 'attendance', label: 'Asistencia', icon: Clock},
-    {id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
     {id: 'reports', label: 'Informes', icon: FileText},
     {id: 'verify', label: 'Verificar', icon: ShieldCheck},
     {id: 'settings', label: 'Ajustes', icon: Settings},
@@ -2294,6 +2375,8 @@ export default function App() {
                 previewCode={previewCode}
                 checklistBinding={checklistBinding}
                 onClearChecklistBinding={() => setChecklistBinding(null)}
+                albumBinding={albumBinding}
+                onClearAlbumBinding={() => setAlbumBinding(null)}
                 attendanceNextLabel={attendanceBinding?.label}
                 onCaptureComplete={handleCaptureComplete}
                 onOpenDrawer={() => setDrawerOpen(true)}
@@ -2309,6 +2392,60 @@ export default function App() {
                 unreadNotificationCount={unreadNotificationCount}
                 onOpenChecklistNotification={handleOpenChecklistNotification}
                 onMarkNotificationsRead={handleMarkNotificationsRead}
+              />
+            )}
+
+            {section === 'photo_album' && (
+              <PhotoAlbumView
+                captures={captures}
+                telemetry={telemetry}
+                driveToken={driveToken || getDriveAccessToken()}
+                onRequestDriveAuth={async () => {
+                  const res = await signInWithGoogleWorkspace(true);
+                  if (res.accessToken) {
+                    setDriveToken(res.accessToken);
+                    return res.accessToken;
+                  }
+                  return getDriveAccessToken();
+                }}
+                pendingAlbumCapture={pendingAlbumCapture}
+                onConsumePendingAlbumCapture={() => setPendingAlbumCapture(null)}
+                onLaunchCameraForSlot={(binding) => {
+                  // Auto-select matching corporate brand watermark (Popsy or Juan Valdez) & PDV label
+                  const presetId = binding.marca === 'JUAN_VALDEZ' ? 'juan_valdez' : 'popsy';
+                  const presetBase = hydrateTemplate(TEMPLATE_PRESETS[presetId]);
+                  const nextTemplate: WatermarkTemplate = {
+                    ...presetBase,
+                    businessCard: {
+                      ...presetBase.businessCard,
+                      title: corporateProfile.title || presetBase.businessCard.title,
+                      subtitle: corporateProfile.fullName || presetBase.businessCard.subtitle,
+                      phone: corporateProfile.phone || presetBase.businessCard.phone,
+                      email: corporateProfile.email || presetBase.businessCard.email,
+                      avatarDataUrl:
+                        corporateProfile.avatarDataUrl || presetBase.businessCard.avatarDataUrl,
+                    },
+                    customFields: (presetBase.customFields || []).map((f) =>
+                      /pdv|tienda|helader|punto de venta|local|sede/i.test(f.label)
+                        ? {...f, value: binding.nombrePdv, enabled: true}
+                        : f,
+                    ),
+                  };
+                  setTemplate(nextTemplate);
+                  handleSetCurrentPdv(binding.nombrePdv);
+                  setChecklistBinding(null);
+                  setAttendanceBinding(null);
+                  setAlbumBinding(binding);
+                  setCameraMode('photo');
+                  setSection('camera');
+                  refreshTelemetry(true);
+                  showToast(`Cámara lista · ${binding.nombrePdv} · ${binding.ranura}`);
+                }}
+                onBackToCamera={() => {
+                  setCameraMode('photo');
+                  setSection('camera');
+                }}
+                onNotify={showToast}
               />
             )}
 
@@ -2616,6 +2753,9 @@ export default function App() {
         onJoinTeam={handleJoinTeamAndSwitch}
         onOpenSettings={() => setSection('settings')}
         onOpenTeamspace={() => setSection('teamspace')}
+        onOpenPhotoAlbum={() => setSection('photo_album')}
+        onOpenChecklists={() => setSection('checklists')}
+        unreadChecklistsCount={unreadNotificationCount}
         onSignOut={async () => {
           setDrawerOpen(false);
           if (user) {

@@ -336,51 +336,66 @@ export async function verifyAlbumPin(rawPin: string, storedHash?: string): Promi
 // EXCEL TEMPLATE DOWNLOAD & SIMPLE PDV EXCEL / CSV IMPORTER (15+ PDVs)
 // ============================================================================
 
-export function downloadSimplePdvExcelTemplate(): void {
+export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
+  blob: Blob;
+  fileName: string;
+} {
   const wb = XLSX.utils.book_new();
-  const sampleRows = [
-    {
-      Marca: 'POPSY',
-      Codigo_PDV: 'PY-01',
-      Nombre_PDV: 'Popsy Alamedas del Sinú',
-      Ciudad: 'Montería',
-      Correo_Lider: 'lider1@gmail.com',
-      PIN_Opcional: '',
-      Tiene_Parque: 'SI',
-      Direccion_Oficial: 'C.C. Alamedas del Sinú',
-    },
-    {
-      Marca: 'JUAN_VALDEZ',
-      Codigo_PDV: 'JV-01',
-      Nombre_PDV: 'Juan Valdez Buenavista',
-      Ciudad: 'Montería',
-      Correo_Lider: 'lider2@gmail.com',
-      PIN_Opcional: '1234',
-      Tiene_Parque: 'NO',
-      Direccion_Oficial: 'C.C. Buenavista',
-    },
-    {
-      Marca: 'COOKIE_JAAR',
-      Codigo_PDV: 'CJ-01',
-      Nombre_PDV: 'Cookie Jaar Centro',
-      Ciudad: 'Cartagena',
-      Correo_Lider: 'lider3@gmail.com',
-      PIN_Opcional: '',
-      Tiene_Parque: 'NO',
-      Direccion_Oficial: 'C.C. Caribe Plaza',
-    },
-  ];
+  const hasLiveStores = Array.isArray(currentPdvs) && currentPdvs.length > 0;
+  const rows = hasLiveStores
+    ? currentPdvs.map((p) => ({
+        Marca: p.marca,
+        Codigo_PDV: p.codigoPdv,
+        Nombre_PDV: p.nombrePdv,
+        Ciudad: p.ciudad || '',
+        Correo_Lider: p.assignedEmail || '',
+        PIN_Opcional: '',
+        Tiene_Parque: p.tieneParque ? 'SI' : 'NO',
+        Direccion_Oficial: p.direccionOficial || '',
+      }))
+    : [
+        {
+          Marca: 'POPSY',
+          Codigo_PDV: 'PY-MON-01',
+          Nombre_PDV: 'Popsy Alamedas del Sinú',
+          Ciudad: 'Montería',
+          Correo_Lider: 'lider1@gmail.com',
+          PIN_Opcional: '',
+          Tiene_Parque: 'SI',
+          Direccion_Oficial: 'C.C. Alamedas del Sinú, Montería',
+        },
+        {
+          Marca: 'JUAN_VALDEZ',
+          Codigo_PDV: 'JV-MON-01',
+          Nombre_PDV: 'Juan Valdez Buenavista Montería',
+          Ciudad: 'Montería',
+          Correo_Lider: 'lider2@gmail.com',
+          PIN_Opcional: '1234',
+          Tiene_Parque: 'NO',
+          Direccion_Oficial: 'C.C. Buenavista, Montería',
+        },
+        {
+          Marca: 'COOKIE_JAAR',
+          Codigo_PDV: 'CJ-MON-01',
+          Nombre_PDV: 'Cookie Jaar Alamedas Montería',
+          Ciudad: 'Montería',
+          Correo_Lider: 'lider3@gmail.com',
+          PIN_Opcional: '',
+          Tiene_Parque: 'NO',
+          Direccion_Oficial: 'C.C. Alamedas del Sinú, Montería',
+        },
+      ];
 
-  const wsStores = XLSX.utils.json_to_sheet(sampleRows);
+  const wsStores = XLSX.utils.json_to_sheet(rows);
   wsStores['!cols'] = [
     {wch: 15},
     {wch: 14},
-    {wch: 30},
+    {wch: 32},
     {wch: 16},
     {wch: 28},
     {wch: 14},
     {wch: 14},
-    {wch: 28},
+    {wch: 32},
   ];
   XLSX.utils.book_append_sheet(wb, wsStores, 'Tiendas');
 
@@ -401,14 +416,59 @@ export function downloadSimplePdvExcelTemplate(): void {
     {Columna: 'Direccion_Oficial', Descripcion: 'Opcional. Dirección de referencia.'},
   ];
   const wsHelp = XLSX.utils.json_to_sheet(instructions);
-  wsHelp['!cols'] = [{wch: 20}, {wch: 68}];
+  wsHelp['!cols'] = [{wch: 20}, {wch: 70}];
   XLSX.utils.book_append_sheet(wb, wsHelp, 'Instrucciones');
 
   const arrayBuffer = XLSX.write(wb, {bookType: 'xlsx', type: 'array'});
   const blob = new Blob([arrayBuffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  triggerBrowserDownload(blob, 'Plantilla_Tiendas_GeoCam.xlsx');
+  const fileName = hasLiveStores
+    ? 'Tiendas_GeoCam_Actuales.xlsx'
+    : 'Plantilla_Tiendas_GeoCam.xlsx';
+  return {blob, fileName};
+}
+
+export async function downloadSimplePdvExcelTemplate(
+  currentPdvs?: AlbumPdvRecord[],
+): Promise<{method: 'share' | 'download'; fileName: string}> {
+  const {blob, fileName} = buildSimplePdvExcelBlob(currentPdvs);
+
+  // On mobile/Android WebView, try native file share first if supported so user can save or open directly in Excel/Sheets
+  const isTouchMobile =
+    typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  if (isTouchMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      const file = new File([blob], fileName, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({files: [file]})) {
+        await navigator.share({
+          title: fileName,
+          text: 'Plantilla de tiendas para importar en GeoCam',
+          files: [file],
+        });
+        return {method: 'share', fileName};
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return {method: 'share', fileName};
+      }
+      // Fallback to direct download below
+    }
+  }
+
+  triggerBrowserDownload(blob, fileName);
+  return {method: 'download', fileName};
+}
+
+export async function uploadPdvExcelTemplateToGoogleDrive(
+  accessToken: string,
+  currentPdvs?: AlbumPdvRecord[],
+): Promise<{fileId: string; webViewLink: string; fileName: string}> {
+  const {blob, fileName} = buildSimplePdvExcelBlob(currentPdvs);
+  const uploaded = await uploadBlobToGoogleDrive(accessToken, 'Plantillas Excel', fileName, blob);
+  return {...uploaded, fileName};
 }
 
 export interface ParsedPdvImportRow {
@@ -1136,54 +1196,85 @@ export async function batchImportAlbumPdvsToFirestore(
   rows: ParsedPdvImportRow[],
   actorUid: string,
   members: TeamMember[],
+  existingPdvs: AlbumPdvRecord[] = [],
 ): Promise<number> {
   const path = `teams/${teamId}/albumPdvs`;
   try {
-    let created = 0;
+    const existingByCode = new Map<string, AlbumPdvRecord>();
+    for (const p of existingPdvs) {
+      if (p.codigoPdv) existingByCode.set(p.codigoPdv.trim().toUpperCase(), p);
+    }
+
+    let processed = 0;
     // Chunk by 40 docs per batch for safe atomic commits
     for (let i = 0; i < rows.length; i += 40) {
       const chunk = rows.slice(i, i + 40);
       const batch = writeBatch(db);
       for (const row of chunk) {
-        const id = makeAlbumSafeId('pdv');
+        const cleanCode = row.codigoPdv.trim().toUpperCase().slice(0, 40);
+        const existing = existingByCode.get(cleanCode);
         const emailLower = (row.assignedEmail || '').trim().toLowerCase();
         const matchedMember = emailLower
           ? members.find((m) => (m.email || '').toLowerCase() === emailLower)
           : undefined;
         const pinHash = row.rawPin ? await hashAlbumPin(row.rawPin) : '';
 
-        batch.set(doc(db, 'teams', teamId, 'albumPdvs', id), {
-          id,
-          teamId,
-          codigoPdv: row.codigoPdv.trim().toUpperCase().slice(0, 40),
-          nombrePdv: row.nombrePdv.trim().slice(0, 140),
-          marca: row.marca,
-          ciudad: (row.ciudad || '').trim().slice(0, 80),
-          direccionOficial: (row.direccionOficial || '').trim().slice(0, 240),
-          codigoPostal: '',
-          tieneParque: Boolean(row.tieneParque),
-          palabrasClaveOcr: `${row.marca.toLowerCase()}, ${row.nombrePdv.toLowerCase()}, ${row.ciudad.toLowerCase()}`.slice(
-            0,
-            300,
-          ),
-          assignedUserId: matchedMember?.uid || '',
-          assignedEmail: emailLower.slice(0, 200),
-          assignedName: (matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : '')).slice(
-            0,
-            120,
-          ),
-          pinHash,
-          hasPin: Boolean(pinHash),
-          active: true,
-          createdBy: actorUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        created++;
+        if (existing) {
+          batch.update(doc(db, 'teams', teamId, 'albumPdvs', existing.id), {
+            codigoPdv: cleanCode,
+            nombrePdv: row.nombrePdv.trim().slice(0, 140),
+            marca: row.marca,
+            ciudad: (row.ciudad || '').trim().slice(0, 80),
+            direccionOficial: (row.direccionOficial || '').trim().slice(0, 240),
+            tieneParque: Boolean(row.tieneParque),
+            palabrasClaveOcr: `${row.marca.toLowerCase()}, ${row.nombrePdv.toLowerCase()}, ${row.ciudad.toLowerCase()}`.slice(
+              0,
+              300,
+            ),
+            assignedUserId: matchedMember?.uid || existing.assignedUserId || '',
+            assignedEmail: (emailLower || existing.assignedEmail || '').slice(0, 200),
+            assignedName: (
+              matchedMember?.displayName ||
+              (emailLower ? emailLower.split('@')[0] : existing.assignedName || '')
+            ).slice(0, 120),
+            ...(row.rawPin ? {pinHash, hasPin: Boolean(pinHash)} : {}),
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const id = makeAlbumSafeId('pdv');
+          batch.set(doc(db, 'teams', teamId, 'albumPdvs', id), {
+            id,
+            teamId,
+            codigoPdv: cleanCode,
+            nombrePdv: row.nombrePdv.trim().slice(0, 140),
+            marca: row.marca,
+            ciudad: (row.ciudad || '').trim().slice(0, 80),
+            direccionOficial: (row.direccionOficial || '').trim().slice(0, 240),
+            codigoPostal: '',
+            tieneParque: Boolean(row.tieneParque),
+            palabrasClaveOcr: `${row.marca.toLowerCase()}, ${row.nombrePdv.toLowerCase()}, ${row.ciudad.toLowerCase()}`.slice(
+              0,
+              300,
+            ),
+            assignedUserId: matchedMember?.uid || '',
+            assignedEmail: emailLower.slice(0, 200),
+            assignedName: (
+              matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : '')
+            ).slice(0, 120),
+            pinHash,
+            hasPin: Boolean(pinHash),
+            active: true,
+            createdBy: actorUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        processed++;
       }
       await batch.commit();
     }
-    return created;
+    return processed;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }

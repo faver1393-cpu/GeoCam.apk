@@ -84,6 +84,7 @@ import {
   updateAlbumPdvPinDoc,
   uploadAlbumPhotoToGoogleDrive,
   uploadAlbumPptxToGoogleDrive,
+  uploadPdvExcelTemplateToGoogleDrive,
   attachDriveBackupToAlbumPhotoDoc,
   verifyAlbumPin,
   type ParsedPdvImportRow,
@@ -246,6 +247,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
   // Excel import modal
   const excelInputRef = useRef<HTMLInputElement>(null);
+  const autoSeedTriggeredRef = useRef<string>('');
   const [excelPreviewRows, setExcelPreviewRows] = useState<ParsedPdvImportRow[] | null>(null);
   const [importingExcel, setImportingExcel] = useState(false);
   const [seedingCostaSur, setSeedingCostaSur] = useState(false);
@@ -671,6 +673,47 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     }
   };
 
+  const handleDownloadTemplateAction = async (exportCurrentStores = false) => {
+    try {
+      const res = await downloadSimplePdvExcelTemplate(
+        exportCurrentStores && pdvs.length > 0 ? pdvs : undefined,
+      );
+      onNotify(
+        res.method === 'share'
+          ? `Plantilla lista para guardar o abrir: ${res.fileName}`
+          : `Archivo Excel descargado: ${res.fileName}`,
+      );
+    } catch {
+      onNotify('No se pudo generar el archivo Excel. Intenta el enlace directo de descarga.');
+    }
+  };
+
+  const handleSaveTemplateToDrive = (exportCurrentStores = false) => {
+    const useCurrent = exportCurrentStores && pdvs.length > 0;
+    const fileLabel = useCurrent
+      ? 'Tiendas_GeoCam_Actuales.xlsx'
+      : 'Plantilla_Tiendas_GeoCam.xlsx';
+    setDriveConfirm({
+      title: useCurrent
+        ? 'Guardar listado actual de tiendas en Google Drive'
+        : 'Guardar plantilla Excel en Google Drive',
+      folderLabel: 'GeoCam / Plantillas Excel',
+      itemsSummary: [
+        `${fileLabel} (compatible con Excel y Google Sheets)`,
+        useCurrent
+          ? `Incluye tus ${pdvs.length} tiendas actuales listas para editar correos y volver a subir.`
+          : 'Incluye hoja Tiendas + hoja Instrucciones lista para llenar 15+ puntos.',
+      ],
+      onConfirm: async (token) => {
+        const res = await uploadPdvExcelTemplateToGoogleDrive(
+          token,
+          useCurrent ? pdvs : undefined,
+        );
+        onNotify(`Archivo ${res.fileName} guardado en Google Drive (GeoCam / Plantillas Excel).`);
+      },
+    });
+  };
+
   const handleConfirmExcelImport = async () => {
     if (!excelPreviewRows || excelPreviewRows.length === 0) return;
     setImportingExcel(true);
@@ -681,32 +724,41 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           excelPreviewRows,
           currentUserId,
           members,
+          pdvs,
         );
-        onNotify(`${count} puntos de venta importados al equipo.`);
+        onNotify(`${count} puntos de venta importados/actualizados en el equipo.`);
       } else {
         const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
-        const created: AlbumPdvRecord[] = [];
+        const nextMap = new Map<string, AlbumPdvRecord>();
+        for (const existing of current.pdvs) {
+          nextMap.set(existing.codigoPdv.trim().toUpperCase(), existing);
+        }
         for (const r of excelPreviewRows) {
-          const pinHash = r.rawPin ? await hashAlbumPin(r.rawPin) : '';
-          created.push({
-            id: makeAlbumSafeId('pdv'),
+          const cleanCode = r.codigoPdv.trim().toUpperCase();
+          const prev = nextMap.get(cleanCode);
+          const pinHash = r.rawPin ? await hashAlbumPin(r.rawPin) : prev?.pinHash || '';
+          nextMap.set(cleanCode, {
+            id: prev?.id || makeAlbumSafeId('pdv'),
             teamId: activeTeam?.id || 'local_team',
-            codigoPdv: r.codigoPdv,
+            codigoPdv: cleanCode,
             nombrePdv: r.nombrePdv,
             marca: r.marca,
             ciudad: r.ciudad,
             direccionOficial: r.direccionOficial,
             tieneParque: r.tieneParque,
-            assignedEmail: r.assignedEmail,
-            assignedName: r.assignedEmail ? r.assignedEmail.split('@')[0] : '',
+            assignedUserId: prev?.assignedUserId || '',
+            assignedEmail: r.assignedEmail || prev?.assignedEmail || '',
+            assignedName: r.assignedEmail
+              ? r.assignedEmail.split('@')[0]
+              : prev?.assignedName || '',
             pinHash,
             hasPin: Boolean(pinHash),
             active: true,
-            createdBy: currentUserId,
+            createdBy: prev?.createdBy || currentUserId,
           });
         }
-        persistLocal({pdvs: [...current.pdvs, ...created]});
-        onNotify(`${created.length} puntos importados en Modo Local.`);
+        persistLocal({pdvs: Array.from(nextMap.values())});
+        onNotify(`${excelPreviewRows.length} puntos importados/actualizados en Modo Local.`);
       }
       setExcelPreviewRows(null);
     } catch {
@@ -716,39 +768,67 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     }
   };
 
-  const handleSeedCostaSur = async () => {
-    setSeedingCostaSur(true);
-    try {
-      if (isCloudTeam && activeTeam) {
-        const count = await seedCostaSurStarterPdvsToFirestore(activeTeam.id, currentUserId);
-        onNotify(`Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Cookie Jaar).`);
-      } else {
-        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
-        const created: AlbumPdvRecord[] = COSTA_SUR_STARTER_PDVS.map((s) => ({
-          id: makeAlbumSafeId('pdv'),
-          teamId: activeTeam?.id || 'local_team',
-          codigoPdv: s.codigoPdv,
-          nombrePdv: s.nombrePdv,
-          marca: s.marca,
-          ciudad: s.ciudad,
-          direccionOficial: s.direccionOficial,
-          codigoPostal: s.codigoPostal,
-          tieneParque: s.tieneParque,
-          palabrasClaveOcr: s.palabrasClaveOcr,
-          hasPin: false,
-          pinHash: '',
-          active: true,
-          createdBy: currentUserId,
-        }));
-        persistLocal({pdvs: [...current.pdvs, ...created]});
-        onNotify(`Base Costa Sur cargada (${created.length} tiendas).`);
+  const handleSeedCostaSur = useCallback(
+    async (silentIfDone = false) => {
+      setSeedingCostaSur(true);
+      try {
+        if (isCloudTeam && activeTeam) {
+          const count = await seedCostaSurStarterPdvsToFirestore(activeTeam.id, currentUserId);
+          onNotify(
+            silentIfDone
+              ? `Tus ${count} tiendas de Costa Sur (Popsy, Juan Valdez y Cookie Jaar) se cargaron automáticamente.`
+              : `Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Cookie Jaar).`,
+          );
+        } else {
+          const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+          const created: AlbumPdvRecord[] = COSTA_SUR_STARTER_PDVS.map((s) => ({
+            id: makeAlbumSafeId('pdv'),
+            teamId: activeTeam?.id || 'local_team',
+            codigoPdv: s.codigoPdv,
+            nombrePdv: s.nombrePdv,
+            marca: s.marca,
+            ciudad: s.ciudad,
+            direccionOficial: s.direccionOficial,
+            codigoPostal: s.codigoPostal,
+            tieneParque: s.tieneParque,
+            palabrasClaveOcr: s.palabrasClaveOcr,
+            hasPin: false,
+            pinHash: '',
+            active: true,
+            createdBy: currentUserId,
+          }));
+          persistLocal({pdvs: [...current.pdvs, ...created]});
+          onNotify(
+            silentIfDone
+              ? `Tus ${created.length} tiendas de Costa Sur se cargaron automáticamente.`
+              : `Base Costa Sur cargada (${created.length} tiendas).`,
+          );
+        }
+      } catch {
+        onNotify('No se pudo cargar la base inicial de tiendas.');
+      } finally {
+        setSeedingCostaSur(false);
       }
+    },
+    [isCloudTeam, activeTeam, currentUserId, persistLocal, onNotify],
+  );
+
+  // Auto-load all 12 Costa Sur stores immediately for the main administrator (faver1393@gmail.com)
+  useEffect(() => {
+    const isMainAdmin = currentUserEmail.trim().toLowerCase() === 'faver1393@gmail.com';
+    const teamKey = activeTeam?.id || 'local_team';
+    if (!isMainAdmin || loading || seedingCostaSur || pdvs.length > 0) return;
+    if (autoSeedTriggeredRef.current === teamKey) return;
+    const storageKey = `geocam_admin_costa_sur_seeded_v1_${teamKey}`;
+    try {
+      if (localStorage.getItem(storageKey) === '1') return;
+      localStorage.setItem(storageKey, '1');
     } catch {
-      onNotify('No se pudo cargar la base inicial de tiendas.');
-    } finally {
-      setSeedingCostaSur(false);
+      // ignore storage errors
     }
-  };
+    autoSeedTriggeredRef.current = teamKey;
+    handleSeedCostaSur(true);
+  }, [currentUserEmail, activeTeam?.id, loading, seedingCostaSur, pdvs.length, handleSeedCostaSur]);
 
   // --- Optional PIN Unlock & Self-Config ---
   const handleUnlockPdvWithPin = async (pdv: AlbumPdvRecord) => {
@@ -1825,18 +1905,21 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
               {adminTab === 'stores' && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={downloadSimplePdvExcelTemplate}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                  <a
+                    href="/Plantilla_Tiendas_GeoCam.xlsx"
+                    download="Plantilla_Tiendas_GeoCam.xlsx"
+                    onClick={() =>
+                      onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
+                    }
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Plantilla Excel</span>
-                  </button>
+                    <Download className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                    <span>Descargar Plantilla Excel</span>
+                  </a>
                   <button
                     type="button"
                     onClick={() => excelInputRef.current?.click()}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
                     <span>Subir Excel</span>
@@ -1854,9 +1937,54 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               )}
             </div>
 
-            {/* ADMIN TAB 1: STORES ROSTER & ZERO-STATE STARTER */}
+            {/* ADMIN TAB 1: STORES ROSTER, EXCEL TEMPLATE BAR & ZERO-STATE STARTER */}
             {adminTab === 'stores' && (
               <>
+                {/* Always-Visible Excel Template, Export & Manual Control Card */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <FileSpreadsheet className="w-4 h-4 shrink-0" style={{color: uiTheme.primary}} />
+                      <span>Plantilla Excel y carga masiva de puntos de venta</span>
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Descarga la plantilla oficial (.xlsx), llénala con tus tiendas, correos de líder y PIN opcional, y súbela aquí para crear o actualizar hasta 150 puntos en 1 paso.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <a
+                      href="/Plantilla_Tiendas_GeoCam.xlsx"
+                      download="Plantilla_Tiendas_GeoCam.xlsx"
+                      onClick={() =>
+                        onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
+                      }
+                      style={{borderColor: uiTheme.softBorder, backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold hover:opacity-90 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Plantilla vacía (.xlsx)</span>
+                    </a>
+                    {pdvs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadTemplateAction(true)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Exportar mis {pdvs.length} tiendas (.xlsx)</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSaveTemplateToDrive(pdvs.length > 0)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>Guardar en Drive</span>
+                    </button>
+                  </div>
+                </div>
+
                 {pdvs.length === 0 ? (
                   <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
                     <div className="max-w-xl space-y-1.5">
@@ -1894,13 +2022,16 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                           >
                             Subir archivo Excel (.xlsx)
                           </button>
-                          <button
-                            type="button"
-                            onClick={downloadSimplePdvExcelTemplate}
-                            className="w-full min-h-[40px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          <a
+                            href="/Plantilla_Tiendas_GeoCam.xlsx"
+                            download="Plantilla_Tiendas_GeoCam.xlsx"
+                            onClick={() =>
+                              onNotify('Descargando Plantilla_Tiendas_GeoCam.xlsx...')
+                            }
+                            className="w-full min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                           >
-                            Descargar plantilla sencilla
-                          </button>
+                            Descargar plantilla (.xlsx)
+                          </a>
                         </div>
                       </div>
 
@@ -1938,7 +2069,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         <button
                           type="button"
                           disabled={seedingCostaSur}
-                          onClick={handleSeedCostaSur}
+                          onClick={() => handleSeedCostaSur(false)}
                           className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 disabled:opacity-50 cursor-pointer"
                         >
                           {seedingCostaSur ? 'Cargando puntos...' : 'Cargar base Costa Sur'}

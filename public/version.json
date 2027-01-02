@@ -1,17 +1,15 @@
 {
   "app": "GeoCam",
-  "version": "2.6.9",
-  "build": "20270101.06",
+  "version": "2.6.10",
+  "build": "20270101.07",
   "channel": "production",
   "mandatory": true,
-  "releasedAt": "2027-01-01T20:15:00-05:00",
+  "releasedAt": "2027-01-01T20:30:00-05:00",
   "vercelUrl": "https://geocam-android-studio.vercel.app",
-  "notes": "Álbum de Fotos 100% nativo en GeoCam (cero errores de conexión con Excel externo): carga tus tiendas con plantilla Excel sencilla, creación manual o base Costa Sur, acceso directo por correo asignado con PIN opcional por tienda, marcas Popsy, Juan Valdez y Cookie Jaar con ranuras editables, respaldo a Google Drive y nuevo panel unificado de Equipo junto a Checklists y Mapa.",
+  "notes": "Precarga automática de las 12 tiendas Costa Sur para el administrador, plantilla Excel real descargable (.xlsx) lista para llenar 15+ tiendas, exportación de tus tiendas actuales a Excel, guardado de plantilla en Google Drive y actualización inteligente sin duplicados al volver a subir Excel.",
   "changes": [
-    "Se corrigió definitivamente el error 'Failed to fetch': el Álbum de Fotos ahora funciona 100% dentro de GeoCam con sincronización en la nube y respaldo directo en Google Drive.",
-    "Se agregó: carga masiva de tiendas (15+ puntos por líder) mediante plantilla Excel descargable (.xlsx/.csv), creación manual de puntos de venta o carga rápida de la base Costa Sur.",
-    "Se agregó: acceso privado por correo de Google asignado a cada tienda con PIN opcional que el líder puede activar, cambiar o quitar; cada encargado solo ve sus propios puntos.",
-    "Se agregó: soporte para Popsy, Juan Valdez y Cookie Jaar con ranuras de fotos editables por el administrador y exportación a PowerPoint (.pptx), ZIP y Google Drive.",
-    "Se mejoró: sección Equipo renovada junto a Checklists, Mapa y Álbum de Fotos mostrando al líder del equipo con su correo, integrantes y sus puntos asignados en un solo lugar."
+    "Se agregó: precarga automática de las 12 tiendas base Costa Sur (Popsy, Juan Valdez y Cookie Jaar) para el administrador al abrir el Álbum de Fotos.",
+    "Se agregó: archivo real descargable Plantilla_Tiendas_GeoCam.xlsx (hoja Tiendas + hoja Instrucciones) con botón visible siempre, exportación de tus tiendas actuales a .xlsx y opción de guardar la plantilla directo en Google Drive.",
+    "Se mejoró: al editar el Excel con los correos de los líderes y volverlo a subir, GeoCam actualiza las tiendas existentes por código sin crear duplicados."
   ]
 }

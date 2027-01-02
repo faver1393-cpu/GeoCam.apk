@@ -1,19 +1,17 @@
-export const CURRENT_APP_VERSION = '2.6.9';
-export const CURRENT_BUILD_ID = '20270101.06';
+export const CURRENT_APP_VERSION = '2.6.10';
+export const CURRENT_BUILD_ID = '20270101.07';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Álbum de Fotos 100% nativo en GeoCam (cero errores de conexión con Excel externo): carga tus tiendas con plantilla Excel sencilla, creación manual o base Costa Sur, acceso directo por correo asignado con PIN opcional por tienda, marcas Popsy, Juan Valdez y Cookie Jaar con ranuras editables, respaldo a Google Drive y nuevo panel unificado de Equipo junto a Checklists y Mapa.';
+  'Precarga automática de las 12 tiendas Costa Sur para el administrador, plantilla Excel real descargable (.xlsx) lista para llenar 15+ tiendas, exportación de tus tiendas actuales a Excel, guardado de plantilla en Google Drive y actualización inteligente sin duplicados al volver a subir Excel.';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se corrigió definitivamente el error "Failed to fetch": el Álbum de Fotos ahora funciona 100% dentro de GeoCam con sincronización en la nube y respaldo directo en Google Drive.',
-  'Se agregó: carga masiva de tiendas (15+ puntos por líder) mediante plantilla Excel descargable (.xlsx/.csv), creación manual de puntos de venta o carga rápida de la base Costa Sur.',
-  'Se agregó: acceso privado por correo de Google asignado a cada tienda con PIN opcional que el líder puede activar, cambiar o quitar; cada encargado solo ve sus propios puntos.',
-  'Se agregó: soporte para Popsy, Juan Valdez y Cookie Jaar con ranuras de fotos editables por el administrador y exportación a PowerPoint (.pptx), ZIP y Google Drive.',
-  'Se mejoró: sección Equipo renovada junto a Checklists, Mapa y Álbum de Fotos mostrando al líder del equipo con su correo, integrantes y sus puntos asignados en un solo lugar.',
+  'Se agregó: precarga automática de las 12 tiendas base Costa Sur (Popsy, Juan Valdez y Cookie Jaar) para el administrador al abrir el Álbum de Fotos.',
+  'Se agregó: archivo real descargable Plantilla_Tiendas_GeoCam.xlsx (hoja Tiendas + hoja Instrucciones) con botón visible siempre, exportación de tus tiendas actuales a .xlsx y opción de guardar la plantilla directo en Google Drive.',
+  'Se mejoró: al editar el Excel con los correos de los líderes y volverlo a subir, GeoCam actualiza las tiendas existentes por código sin crear duplicados.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronsUpDown,
   ClipboardCheck,
   CloudUpload,
   Crosshair,
@@ -37,7 +38,6 @@ import type {
   AlbumMarca,
   AlbumPdvRecord,
   AspectRatioOption,
-  CameraFilterOption,
   CameraMode,
   CameraSettings,
   ChecklistPhotoPhase,
@@ -63,9 +63,20 @@ import {
 import {
   createThumbnailDataUrl,
   drawWatermarkOverlay,
-  getCanvasFilterCss,
   loadImageFromDataUrl,
 } from '../lib/watermarkRenderer';
+import {
+  CAMERA_STYLE_PROFILES,
+  MONO_OPTICAL_FILTER_OPTIONS,
+  TONE_STRENGTH_OPTIONS,
+  TONE_TINT_OPTIONS,
+  applyCameraStyleMatrixToCanvas,
+  getActiveCameraStyleSummary,
+  getCameraStyleColorMatrix,
+  getCameraStyleCssFilter,
+  getCameraStyleProfile,
+  getLiveVideoStyleFilter,
+} from '../lib/cameraStyles';
 import {
   BusinessCardFooterBar,
   isCorporateBrandTemplate,
@@ -76,6 +87,7 @@ import {VoiceDictationButton} from './VoiceDictationButton';
 import {saveLocalMedia} from '../lib/offlineDb';
 import {getUiTheme, pushGeoCamBackGuard} from '../lib/uiTheme';
 import {AndroidSafeTextarea} from './AndroidSafeInput';
+import {IosSelect} from './IosSelect';
 import {
   applyExposureCompensation,
   applyFocusMode,
@@ -150,21 +162,6 @@ const STANDARD_ZOOM_LEVELS = [4, 2, 1];
 const ULTRAWIDE_ZOOM_LEVELS = [4, 2, 1, 0.5];
 
 const ASPECT_RATIO_CYCLE: AspectRatioOption[] = ['full', '3:4', '9:16', '1:1'];
-
-const CAMERA_FILTER_LAYERS: Array<{
-  id: CameraFilterOption;
-  label: string;
-  swatch: string;
-}> = [
-  {id: 'none', label: 'Normal', swatch: 'linear-gradient(135deg, #CBD5E1 0%, #64748B 100%)'},
-  {id: 'vivid', label: 'Vívido', swatch: 'linear-gradient(135deg, #F59E0B 0%, #EC4899 55%, #10B981 100%)'},
-  {id: 'warm', label: 'Cálido', swatch: 'linear-gradient(135deg, #FDBA74 0%, #EA580C 100%)'},
-  {id: 'cool', label: 'Frío', swatch: 'linear-gradient(135deg, #7DD3FC 0%, #3B82F6 100%)'},
-  {id: 'sepia', label: 'Sepia', swatch: 'linear-gradient(135deg, #D97706 0%, #78350F 100%)'},
-  {id: 'bw', label: 'B&N', swatch: 'linear-gradient(135deg, #F8FAFC 0%, #0F172A 100%)'},
-  {id: 'contrast', label: 'Contraste', swatch: 'linear-gradient(135deg, #10B981 0%, #0F172A 100%)'},
-  {id: 'document', label: 'Nítido', swatch: 'linear-gradient(135deg, #FFFFFF 0%, #94A3B8 100%)'},
-];
 
 const FOCUS_LABELS: Record<FocusModeOption, string> = {
   continuous: 'AF-C',
@@ -256,8 +253,18 @@ export const CameraView: React.FC<CameraViewProps> = ({
     [registeredPdvs, telemetry.lat, telemetry.lng, telemetry.city, telemetry.address],
   );
   const closestRegisteredPdv = registeredMatches[0] || null;
-  const activeFilterMeta =
-    CAMERA_FILTER_LAYERS.find((f) => f.id === settings.filter) || CAMERA_FILTER_LAYERS[0];
+  const activeStyleProfile = useMemo(
+    () => getCameraStyleProfile(settings.filter),
+    [settings.filter],
+  );
+  const activeStyleSummary = useMemo(
+    () => getActiveCameraStyleSummary(settings),
+    [settings.filter, settings.monoFilter, settings.toneTint, settings.toneStrength],
+  );
+  const liveStyle = useMemo(
+    () => getLiveVideoStyleFilter(settings, 'geocam-live-style-filter'),
+    [settings.filter, settings.monoFilter, settings.toneTint, settings.toneStrength],
+  );
   const handleCycleAspectRatio = () => {
     const idx = ASPECT_RATIO_CYCLE.indexOf(settings.aspectRatio);
     const next = ASPECT_RATIO_CYCLE[(idx + 1) % ASPECT_RATIO_CYCLE.length];
@@ -378,17 +385,21 @@ export const CameraView: React.FC<CameraViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  // Keep location modal inputs synced whenever "Detectar GPS" resolves a real address or place name
+  // Keep location modal inputs synced whenever live GPS resolves a real address or nearest place
   useEffect(() => {
     if (!locationModalOpen) return;
     if (telemetry.address) {
       setAddressDraft(telemetry.address);
     }
-    const smart = resolveSmartPdvName(
-      template.id,
-      telemetry.detectedPlaceName,
-      telemetry.detectedMallName,
-    );
+    const nearbyRegistered = closestRegisteredPdv?.isNearbyMatch ? closestRegisteredPdv : null;
+    const smart =
+      nearbyRegistered?.name ||
+      resolveSmartPdvName(
+        template.id,
+        telemetry.detectedPlaceName,
+        telemetry.detectedMallName,
+      ) ||
+      (telemetry.gpsStatus === 'locked' ? 'No aplica' : '');
     if (smart) {
       setPdvDraft((prev) => {
         const trimmed = prev.trim();
@@ -402,24 +413,24 @@ export const CameraView: React.FC<CameraViewProps> = ({
     }
   }, [
     locationModalOpen,
+    closestRegisteredPdv,
     telemetry.address,
     telemetry.detectedPlaceName,
     telemetry.detectedMallName,
+    telemetry.gpsStatus,
     template.id,
   ]);
 
-  // Auto-fetch nearby places when user opens "¿Dónde estoy?" and none are loaded yet
+  // Automatically refresh live GPS & nearby places whenever user opens "¿Dónde estoy?"
   useEffect(() => {
     if (!locationModalOpen) {
       setRefreshingNearby(false);
       return;
     }
-    if (!telemetry.nearbyPlaces || telemetry.nearbyPlaces.length === 0) {
-      setRefreshingNearby(true);
-      onRefreshTelemetry();
-      const t = window.setTimeout(() => setRefreshingNearby(false), 3800);
-      return () => window.clearTimeout(t);
-    }
+    setRefreshingNearby(true);
+    onRefreshTelemetry();
+    const t = window.setTimeout(() => setRefreshingNearby(false), 3200);
+    return () => window.clearTimeout(t);
   }, [locationModalOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -931,7 +942,20 @@ export const CameraView: React.FC<CameraViewProps> = ({
     customSource?: HTMLImageElement | ImageBitmap | HTMLVideoElement | null,
   ) => {
     ctx.save();
-    ctx.filter = getCanvasFilterCss(settings.filter);
+    const styleMatrix = getCameraStyleColorMatrix(
+      settings.filter,
+      settings.monoFilter || 'none',
+      settings.toneTint || 'sepia',
+      settings.toneStrength || 'strong',
+    );
+    ctx.filter = styleMatrix
+      ? 'none'
+      : getCameraStyleCssFilter(
+          settings.filter,
+          settings.monoFilter,
+          settings.toneTint,
+          settings.toneStrength,
+        );
 
     const drawMediaSource = (
       src: HTMLImageElement | ImageBitmap | HTMLVideoElement,
@@ -996,6 +1020,9 @@ export const CameraView: React.FC<CameraViewProps> = ({
     }
 
     ctx.restore();
+    if (styleMatrix) {
+      applyCameraStyleMatrixToCanvas(ctx, w, h, settings);
+    }
   };
 
   // ZERO-SHUTTER-LAG Photo Capture with real Hardware LED Flash / Selfie Screen Flash
@@ -1394,9 +1421,9 @@ export const CameraView: React.FC<CameraViewProps> = ({
             type="button"
             onClick={onOpenDrawer}
             aria-label="Abrir menú lateral"
-            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-2xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] transition-all active:scale-95 cursor-pointer"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full ios-glass-dark cursor-pointer"
           >
-            <Menu className="w-5 h-5 text-white" />
+            <Menu className="w-[18px] h-[18px] text-white" />
           </button>
           <button
             type="button"
@@ -1416,12 +1443,12 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? {backgroundColor: uiTheme.softBg, borderColor: uiTheme.softBorder, color: uiTheme.textOnDark}
                 : undefined
             }
-            className={`inline-flex items-center gap-1 px-2 h-9 rounded-2xl text-[10px] font-bold transition-all active:scale-95 cursor-pointer border ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 h-9 min-w-[36px] rounded-full text-[11px] font-semibold cursor-pointer border ${
               flashMode === 'torch'
                 ? 'text-white border-transparent'
                 : flashMode === 'flash'
-                ? ''
-                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.09] text-slate-200'
+                ? 'backdrop-blur-xl'
+                : 'ios-glass-dark text-white/90'
             }`}
           >
             {flashMode === 'torch' ? (
@@ -1448,10 +1475,10 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? {backgroundColor: uiTheme.softBg, borderColor: uiTheme.softBorder, color: uiTheme.textOnDark}
                 : undefined
             }
-            className={`inline-flex items-center gap-1 px-2 h-9 rounded-2xl text-[10px] sm:text-[11px] font-mono-tabular font-bold transition-all active:scale-95 cursor-pointer border ${
+            className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-full text-[11px] font-mono-tabular font-semibold cursor-pointer border ${
               proPanelOpen || afLocked
-                ? ''
-                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.09] text-slate-200'
+                ? 'backdrop-blur-xl'
+                : 'ios-glass-dark text-white/90'
             }`}
           >
             <Focus className="w-3.5 h-3.5 shrink-0" />
@@ -1463,14 +1490,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
         <button
           type="button"
           onClick={onOpenVerify}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-2xl border border-white/[0.12] bg-white/[0.08] hover:bg-white/[0.15] text-[11px] sm:text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 h-9 rounded-full ios-glass-dark text-[11px] sm:text-xs font-semibold text-white cursor-pointer shrink-0"
         >
           <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" style={{color: uiTheme.secondary}} />
           <span className="hidden sm:inline whitespace-nowrap">Verificar fotos</span>
           <span className="sm:hidden whitespace-nowrap">Verificar</span>
         </button>
 
-        <div className="flex items-center gap-1 relative shrink-0">
+        <div className="flex items-center gap-1.5 relative shrink-0">
           <button
             type="button"
             onClick={() => setNotifOpen((v) => !v)}
@@ -1481,15 +1508,15 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? {backgroundColor: uiTheme.softBg, borderColor: uiTheme.softBorder, color: uiTheme.textOnDark}
                 : undefined
             }
-            className={`relative w-9 h-9 flex items-center justify-center rounded-2xl border transition-all active:scale-95 cursor-pointer ${
+            className={`relative w-9 h-9 flex items-center justify-center rounded-full border cursor-pointer ${
               notifOpen || unreadNotificationCount > 0
-                ? ''
-                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.09] text-slate-200'
+                ? 'backdrop-blur-xl'
+                : 'ios-glass-dark text-white/90'
             }`}
           >
             <Bell className="w-4 h-4" />
             {unreadNotificationCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center leading-none shadow-sm">
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF3B30] text-white text-[9px] font-bold flex items-center justify-center leading-none shadow-sm">
                 {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
               </span>
             )}
@@ -1503,10 +1530,10 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? {backgroundColor: uiTheme.softBg, borderColor: uiTheme.softBorder, color: uiTheme.textOnDark}
                 : undefined
             }
-            className={`w-9 h-9 flex items-center justify-center rounded-2xl border transition-all active:scale-95 cursor-pointer ${
+            className={`w-9 h-9 flex items-center justify-center rounded-full border cursor-pointer ${
               settings.showGrid
-                ? ''
-                : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.09] text-slate-300'
+                ? 'backdrop-blur-xl'
+                : 'ios-glass-dark text-white/85'
             }`}
           >
             <Grid3X3 className="w-4 h-4" />
@@ -1520,11 +1547,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 ? 'Cámara trasera activa (toca para cambiar a frontal)'
                 : 'Cámara frontal activa (toca para cambiar a trasera normal)'
             }
-            style={{
-              backgroundColor: uiTheme.softBg,
-              borderColor: uiTheme.softBorder,
-            }}
-            className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-2xl border text-white text-[11px] font-bold transition-all active:scale-95 cursor-pointer shrink-0 shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 h-9 rounded-full ios-glass-dark text-white text-[11px] font-semibold cursor-pointer shrink-0"
           >
             <SwitchCamera className="w-4 h-4 shrink-0" style={{color: uiTheme.textOnDark}} />
             <span className="hidden min-[390px]:inline whitespace-nowrap">
@@ -1670,11 +1693,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
           </div>
         )}
 
-      {/* Fast-Focus & Exposure Pro Bar (Open Camera-inspired optical drawer) */}
+      {/* Fast-Focus & Exposure Pro Bar (Apple iOS Camera Pro frosted controls) */}
       {proPanelOpen && (
-        <div className="px-3 py-2.5 bg-[#0F172A] border-b border-white/10 space-y-2.5 z-20 shrink-0">
+        <div className="px-3 py-2.5 bg-[#161618]/92 backdrop-blur-2xl border-b border-white/[0.1] space-y-2.5 z-20 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2 max-w-xl mx-auto">
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1 flex-wrap bg-white/[0.08] p-1 rounded-full border border-white/[0.08]">
               {(
                 [
                   {id: 'continuous', label: 'AF-C Rápido'},
@@ -1688,10 +1711,10 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => handleChangeFocusMode(m.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
                     focusMode === m.id
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      ? 'bg-[#FFD60A] text-slate-950 shadow-sm'
+                      : 'text-white/80 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {m.label}
@@ -1702,10 +1725,10 @@ export const CameraView: React.FC<CameraViewProps> = ({
             <button
               type="button"
               onClick={handleToggleAfLock}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer ${
                 afLocked
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  ? 'bg-[#34C759] text-slate-950 shadow-sm'
+                  : 'ios-glass-dark text-white/90'
               }`}
             >
               {afLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
@@ -1717,7 +1740,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
           <div className="max-w-xl mx-auto flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
             {focusMode === 'manual' && hwCaps.supportsManualFocus && (
               <label className="flex items-center gap-2 flex-1 min-w-[160px]">
-                <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Crosshair className="w-3.5 h-3.5 text-[#FFD60A] shrink-0" />
                 <span className="shrink-0">Foco</span>
                 <input
                   type="range"
@@ -1730,14 +1753,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     setManualFocusDist(v);
                     applyFocusMode(getActiveTrack(), 'manual', v);
                   }}
-                  className="flex-1 accent-amber-400"
+                  className="flex-1 accent-[#FFD60A]"
                 />
               </label>
             )}
 
             {hwCaps.supportsExposureComp && (
               <label className="flex items-center gap-2 flex-1 min-w-[160px]">
-                <SunMedium className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <SunMedium className="w-3.5 h-3.5 text-[#FFD60A] shrink-0" />
                 <span className="font-mono-tabular shrink-0">
                   EV {exposureEv > 0 ? `+${exposureEv.toFixed(1)}` : exposureEv.toFixed(1)}
                 </span>
@@ -1752,37 +1775,35 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     setExposureEv(v);
                     applyExposureCompensation(getActiveTrack(), v);
                   }}
-                  className="flex-1 accent-amber-400"
+                  className="flex-1 accent-[#FFD60A]"
                 />
               </label>
             )}
 
             {availableLenses.length > 1 && (
-              <div className="flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-                <select
-                  value={activeLensId || selectedDeviceId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    const chosen = availableLenses.find((l) => l.deviceId === nextId);
-                    pendingZoomRef.current = null;
-                    setDigitalZoom(1);
-                    setZoom(chosen?.role === 'back_ultrawide' ? 0.5 : 1);
-                    if (chosen) {
-                      setFacingMode(chosen.facing === 'front' ? 'user' : 'environment');
-                      showCameraHint(chosen.shortLabel);
-                    }
-                    setSelectedDeviceId(nextId);
-                  }}
-                  className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white max-w-[200px]"
-                >
-                  {availableLenses.map((lens) => (
-                    <option key={lens.deviceId} value={lens.deviceId}>
-                      {lens.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <IosSelect
+                variant="dark"
+                ariaLabel="Seleccionar lente de cámara"
+                menuTitle="Lente de cámara"
+                leadingIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-white/75" />}
+                value={activeLensId || selectedDeviceId}
+                options={availableLenses.map((lens) => ({
+                  value: lens.deviceId,
+                  label: lens.shortLabel,
+                }))}
+                onChange={(nextId) => {
+                  const chosen = availableLenses.find((l) => l.deviceId === nextId);
+                  pendingZoomRef.current = null;
+                  setDigitalZoom(1);
+                  setZoom(chosen?.role === 'back_ultrawide' ? 0.5 : 1);
+                  if (chosen) {
+                    setFacingMode(chosen.facing === 'front' ? 'user' : 'environment');
+                    showCameraHint(chosen.shortLabel);
+                  }
+                  setSelectedDeviceId(nextId);
+                }}
+                className="max-w-[210px]"
+              />
             )}
           </div>
         </div>
@@ -1855,6 +1876,15 @@ export const CameraView: React.FC<CameraViewProps> = ({
           onClick={handleViewfinderTap}
           className="relative flex-1 min-h-0 bg-black overflow-hidden flex items-center justify-center cursor-crosshair"
         >
+          {liveStyle.matrixString && (
+            <svg className="sr-only" aria-hidden="true" width="0" height="0">
+              <defs>
+                <filter id="geocam-live-style-filter" colorInterpolationFilters="sRGB">
+                  <feColorMatrix type="matrix" values={liveStyle.matrixString} />
+                </filter>
+              </defs>
+            </svg>
+          )}
           <video
             ref={videoRef}
             playsInline
@@ -1864,7 +1894,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               cameraState === 'ready' ? 'opacity-100' : 'opacity-0'
             }`}
             style={{
-              filter: getCanvasFilterCss(settings.filter),
+              filter: liveStyle.cssFilter,
               transform: `scale(${Math.max(1, digitalZoom)}) ${
                 facingMode === 'user' && settings.mirrorFrontCamera ? 'scaleX(-1)' : ''
               }`,
@@ -2045,7 +2075,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   : template.position === 'top_left'
                   ? 'top-3 right-3'
                   : 'top-3 left-3'
-              } z-20 max-w-[235px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/60 hover:bg-slate-950/80 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white shadow-lg cursor-pointer transition-colors`}
+              } z-20 max-w-[240px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full ios-glass-dark text-[11.5px] font-semibold text-white cursor-pointer`}
               title="Confirmar o cambiar el punto de venta (PDV) actual"
             >
               <Store className="w-3.5 h-3.5 shrink-0" style={{color: uiTheme.secondary}} />
@@ -2070,13 +2100,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   return smart || telemetry.detectedPlaceName || '¿Dónde estoy? (PDV)';
                 })()}
               </span>
+              <ChevronsUpDown className="w-3 h-3 text-white/60 shrink-0" />
             </button>
           )}
 
-          {/* Right-Side Modern Frosted Optical Rail (Aspect Ratio, Zoom, Quick Note, GPS Pin) */}
+          {/* Right-Side Apple iOS Frosted Optical Rail (Aspect Ratio, Circular Zoom Pill, Quick Note, GPS Pin) */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2.5"
           >
             <button
               type="button"
@@ -2087,20 +2118,20 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 settings.aspectRatio !== 'full'
                   ? {
                       background: uiTheme.activeBg,
-                      boxShadow: `0 4px 12px ${uiTheme.glow}`,
+                      boxShadow: `0 4px 14px ${uiTheme.glow}`,
                     }
                   : undefined
               }
-              className={`w-10 h-10 rounded-2xl border flex items-center justify-center text-[10px] font-mono-tabular font-extrabold active:scale-90 transition-all shadow-lg cursor-pointer ${
+              className={`w-10 h-10 rounded-full flex items-center justify-center text-[10px] font-mono-tabular font-bold cursor-pointer ${
                 settings.aspectRatio !== 'full'
-                  ? 'border-transparent text-white'
-                  : 'bg-slate-950/60 backdrop-blur-xl border-white/15 text-white hover:bg-slate-900/80'
+                  ? 'border border-white/25 text-white'
+                  : 'ios-glass-dark text-white'
               }`}
             >
               {settings.aspectRatio === 'full' ? 'FULL' : settings.aspectRatio}
             </button>
 
-            <div className="bg-slate-950/60 backdrop-blur-xl rounded-2xl p-1 flex flex-col gap-1 border border-white/15 shadow-2xl">
+            <div className="ios-glass-dark rounded-full p-1 flex flex-col gap-1">
               {zoomButtons.map((z) => {
                 const active = zoom === z;
                 return (
@@ -2112,15 +2143,15 @@ export const CameraView: React.FC<CameraViewProps> = ({
                       active
                         ? {
                             background: uiTheme.activeBg,
-                            boxShadow: `0 4px 12px ${uiTheme.glow}`,
+                            boxShadow: `0 3px 10px ${uiTheme.glow}`,
                           }
                         : undefined
                     }
-                    className={`w-9 h-9 rounded-xl text-[11px] font-mono-tabular font-extrabold transition-all active:scale-90 cursor-pointer ${
-                      active ? 'text-white' : 'text-slate-200 hover:bg-white/12'
+                    className={`w-8 h-8 rounded-full text-[11px] font-mono-tabular font-bold cursor-pointer flex items-center justify-center ${
+                      active ? 'text-white scale-105' : 'text-white/80 hover:bg-white/15'
                     }`}
                   >
-                    {z === 1 ? '1x' : z === 0.5 ? '0.5' : `${z}x`}
+                    {z === 1 ? '1×' : z === 0.5 ? '.5' : `${z}×`}
                   </button>
                 );
               })}
@@ -2130,7 +2161,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               type="button"
               onClick={() => setQuickNoteOpen(true)}
               aria-label="Editar nota rápida"
-              className="w-10 h-10 rounded-2xl bg-slate-950/60 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-slate-900/80 active:scale-90 transition-all shadow-lg cursor-pointer"
+              className="w-10 h-10 rounded-full ios-glass-dark flex items-center justify-center text-white cursor-pointer"
             >
               <Edit3 className="w-4 h-4" />
             </button>
@@ -2166,12 +2197,12 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 setLocationModalOpen(true);
               }}
               aria-label="¿Dónde estoy? Ajustar PDV y ubicación GPS"
-              className="w-10 h-10 rounded-2xl bg-slate-950/60 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-slate-900/80 active:scale-90 transition-all shadow-lg cursor-pointer"
+              className="w-10 h-10 rounded-full ios-glass-dark flex items-center justify-center text-white cursor-pointer"
             >
               <MapPin
                 className="w-4 h-4"
                 style={{
-                  color: telemetry.gpsStatus === 'locked' ? uiTheme.secondary : '#FBBF24',
+                  color: telemetry.gpsStatus === 'locked' ? uiTheme.secondary : '#FFD60A',
                 }}
               />
             </button>
@@ -2257,40 +2288,168 @@ export const CameraView: React.FC<CameraViewProps> = ({
         )}
       </div>
 
-      {/* Bottom Thumb Zone: Live Photographic Filter Strip + Modern Camera Dock (Imágenes | Shutter | Estilos) */}
-      <div className="bg-gradient-to-t from-[#060910] via-[#0B101D] to-[#0D1322] border-t border-white/[0.08] shrink-0">
+      {/* Bottom Thumb Zone: Apple iOS Photographic Styles Tray + Camera Dock */}
+      <div className="bg-black/95 border-t border-white/[0.08] shrink-0">
         {filterBarOpen && (
-          <div className="px-3 pt-2.5 pb-1.5 border-b border-white/[0.08] bg-slate-950/60 backdrop-blur-md">
-            <div className="max-w-md mx-auto flex items-center gap-2 overflow-x-auto pb-1">
-              {CAMERA_FILTER_LAYERS.map((layer) => {
-                const active = settings.filter === layer.id;
-                return (
-                  <button
-                    key={layer.id}
-                    type="button"
-                    onClick={() => onUpdateSettings({filter: layer.id})}
-                    style={
-                      active
-                        ? {
-                            background: uiTheme.activeBg,
-                            boxShadow: `0 4px 12px ${uiTheme.glow}`,
-                          }
-                        : undefined
-                    }
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
-                      active
-                        ? 'border-transparent text-white'
-                        : 'bg-white/[0.06] border-white/[0.1] text-slate-200 hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
-                      style={{background: layer.swatch}}
-                    />
-                    <span>{layer.label}</span>
-                  </button>
-                );
-              })}
+          <div className="px-3 pt-2.5 pb-2.5 border-b border-white/[0.08] bg-[#161618]/92 backdrop-blur-2xl">
+            <div className="max-w-md mx-auto space-y-2">
+              <div className="flex items-start justify-between gap-2 px-0.5">
+                <div className="min-w-0">
+                  <p className="text-[11.5px] font-semibold text-white tracking-tight flex items-center gap-1.5">
+                    <span>Estilos fotográficos</span>
+                    <span className="text-[10.5px] font-normal text-white/55">
+                      · {activeStyleProfile.label}
+                    </span>
+                  </p>
+                  <p className="text-[10.5px] text-white/65 leading-snug line-clamp-1">
+                    {activeStyleProfile.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFilterBarOpen(false)}
+                  aria-label="Cerrar panel de estilos"
+                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {CAMERA_STYLE_PROFILES.map((profile) => {
+                  const active = activeStyleProfile.id === profile.id;
+                  return (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      onClick={() => {
+                        if (profile.id === 'bw') {
+                          onUpdateSettings({
+                            filter: 'bw',
+                            monoFilter: settings.monoFilter || 'none',
+                          });
+                        } else if (profile.id === 'sepia') {
+                          onUpdateSettings({
+                            filter: 'sepia',
+                            toneTint: settings.toneTint || 'sepia',
+                            toneStrength: settings.toneStrength || 'strong',
+                          });
+                        } else {
+                          onUpdateSettings({filter: profile.id});
+                        }
+                      }}
+                      style={
+                        active
+                          ? {
+                              background: uiTheme.activeBg,
+                              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 12px ${uiTheme.glow}`,
+                            }
+                          : undefined
+                      }
+                      className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'border-white/25 text-white'
+                          : 'bg-white/[0.08] border-white/[0.1] text-white/85 hover:bg-white/[0.15]'
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-white/45 shrink-0"
+                        style={{background: profile.swatch}}
+                      />
+                      <span>{profile.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeStyleProfile.id === 'bw' && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                  <span className="text-[10.5px] font-medium text-white/55 shrink-0 pr-0.5">
+                    Filtro óptico:
+                  </span>
+                  {MONO_OPTICAL_FILTER_OPTIONS.map((opt) => {
+                    const selected = (settings.monoFilter || 'none') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({filter: 'bw', monoFilter: opt.id})}
+                        title={opt.hint}
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
+                          selected
+                            ? 'bg-white text-slate-950 border-white shadow-sm'
+                            : 'bg-white/[0.07] border-white/[0.12] text-white/80 hover:bg-white/[0.14]'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                          style={{backgroundColor: opt.dotColor}}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeStyleProfile.id === 'sepia' && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                  <span className="text-[10.5px] font-medium text-white/55 shrink-0 pr-0.5">
+                    Virado:
+                  </span>
+                  {TONE_TINT_OPTIONS.map((opt) => {
+                    const selected = (settings.toneTint || 'sepia') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            filter: 'sepia',
+                            toneTint: opt.id,
+                            toneStrength: settings.toneStrength || 'strong',
+                          })
+                        }
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
+                          selected
+                            ? 'bg-white text-slate-950 border-white shadow-sm'
+                            : 'bg-white/[0.07] border-white/[0.12] text-white/80 hover:bg-white/[0.14]'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                          style={{backgroundColor: opt.dotColor}}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                  <span className="w-px h-4 bg-white/15 shrink-0 mx-0.5" />
+                  {TONE_STRENGTH_OPTIONS.map((opt) => {
+                    const selected = (settings.toneStrength || 'strong') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            filter: 'sepia',
+                            toneTint: settings.toneTint || 'sepia',
+                            toneStrength: opt.id,
+                          })
+                        }
+                        className={`shrink-0 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
+                          selected
+                            ? 'bg-white text-slate-950 border-white shadow-sm'
+                            : 'bg-white/[0.07] border-white/[0.12] text-white/80 hover:bg-white/[0.14]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2299,9 +2458,9 @@ export const CameraView: React.FC<CameraViewProps> = ({
           <button
             type="button"
             onClick={onOpenGallery}
-            className="flex flex-col items-center gap-1.5 min-w-[64px] active:scale-95 transition-transform cursor-pointer"
+            className="flex flex-col items-center gap-1.5 min-w-[68px] cursor-pointer"
           >
-            <div className="w-12 h-12 rounded-2xl overflow-hidden border border-white/20 bg-white/[0.08] flex items-center justify-center shadow-md">
+            <div className="w-12 h-12 rounded-[15px] overflow-hidden ring-1 ring-white/25 bg-white/[0.1] flex items-center justify-center shadow-lg">
               {latestCapture?.thumbnailDataUrl ? (
                 <img
                   src={latestCapture.thumbnailDataUrl}
@@ -2309,10 +2468,10 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <ImageIcon className="w-5 h-5 text-slate-300" />
+                <ImageIcon className="w-5 h-5 text-white/80" />
               )}
             </div>
-            <span className="text-[11px] text-slate-300 font-semibold tracking-tight">Imágenes</span>
+            <span className="text-[11px] text-white/85 font-medium tracking-tight">Imágenes</span>
           </button>
 
           {mode === 'video' ? (
@@ -2320,17 +2479,12 @@ export const CameraView: React.FC<CameraViewProps> = ({
               type="button"
               onClick={handleToggleVideoRecord}
               aria-label={isRecording ? 'Detener grabación' : 'Iniciar grabación de video'}
-              className="w-[76px] h-[76px] rounded-full p-1 border-[3px] border-rose-400/90 flex items-center justify-center transition-transform active:scale-92 cursor-pointer shadow-xl"
-              style={{boxShadow: '0 0 24px rgba(225, 29, 72, 0.35)'}}
+              className="w-[74px] h-[74px] rounded-full p-[4px] border-[3.5px] border-white/95 bg-black/40 flex items-center justify-center cursor-pointer shadow-xl"
             >
               {isRecording ? (
-                <span className="w-7 h-7 rounded-lg bg-rose-600 flex items-center justify-center shadow-inner">
-                  <Square className="w-4 h-4 text-white fill-white" />
-                </span>
+                <span className="w-7 h-7 rounded-[7px] bg-[#FF3B30] flex items-center justify-center shadow-inner transition-all" />
               ) : (
-                <span className="w-[58px] h-[58px] rounded-full bg-gradient-to-br from-rose-500 to-red-600 flex items-center justify-center shadow-inner">
-                  <Video className="w-6 h-6 text-white" />
-                </span>
+                <span className="w-full h-full rounded-full bg-[#FF3B30] flex items-center justify-center shadow-inner" />
               )}
             </button>
           ) : (
@@ -2339,56 +2493,57 @@ export const CameraView: React.FC<CameraViewProps> = ({
               disabled={capturing}
               onClick={() => handleTakePhoto()}
               aria-label="Tomar foto con sello"
-              className="w-[76px] h-[76px] rounded-full p-[3px] flex items-center justify-center transition-transform active:scale-92 disabled:opacity-60 cursor-pointer"
-              style={{
-                background: uiTheme.activeBg,
-                boxShadow: `0 6px 24px ${uiTheme.glow}`,
-              }}
+              className="w-[74px] h-[74px] rounded-full p-[4px] border-[3.5px] border-white/95 bg-black/35 flex items-center justify-center disabled:opacity-60 cursor-pointer shadow-xl"
             >
-              <span className="w-full h-full rounded-full bg-[#090D16] p-1 flex items-center justify-center">
-                <span className="w-full h-full rounded-full bg-white hover:bg-slate-100 block shadow-inner" />
-              </span>
+              <span className="w-full h-full rounded-full bg-white hover:bg-white/90 block shadow-inner" />
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setFilterBarOpen((v) => !v)}
-            className="flex flex-col items-center gap-1.5 min-w-[64px] active:scale-95 transition-transform cursor-pointer"
-            title="Capas de filtro fotográfico (Vívido, Cálido, Frío, Sepia, B&N)"
+            className="flex flex-col items-center gap-1 min-w-[68px] cursor-pointer"
+            title="Estilos fotográficos (Estándar, Vívido, Natural, Retrato, Neutro, B&N, Sepia)"
           >
             <div
-              className="w-12 h-12 rounded-2xl border flex items-center justify-center shadow-md transition-all"
+              className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
+                filterBarOpen || activeStyleProfile.id !== 'standard'
+                  ? 'border border-white/25'
+                  : 'ios-glass-dark'
+              }`}
               style={
-                filterBarOpen || settings.filter !== 'none'
+                filterBarOpen || activeStyleProfile.id !== 'standard'
                   ? {
                       background: uiTheme.activeBg,
-                      borderColor: 'transparent',
-                      boxShadow: `0 4px 14px ${uiTheme.glow}`,
+                      boxShadow: `0 4px 16px ${uiTheme.glow}`,
                     }
-                  : {
-                      backgroundColor: uiTheme.softBg,
-                      borderColor: uiTheme.softBorder,
-                    }
+                  : undefined
               }
             >
               <Sparkles
                 className="w-5 h-5"
                 style={{
                   color:
-                    filterBarOpen || settings.filter !== 'none' ? '#FFFFFF' : uiTheme.textOnDark,
+                    filterBarOpen || activeStyleProfile.id !== 'standard'
+                      ? '#FFFFFF'
+                      : uiTheme.textOnDark,
                 }}
               />
             </div>
-            <span className="text-[11px] text-slate-300 font-semibold tracking-tight">
-              {settings.filter === 'none' ? 'Estilos' : activeFilterMeta.label}
-            </span>
+            <div className="flex flex-col items-center leading-tight">
+              <span className="text-[11px] text-white/90 font-medium tracking-tight">
+                Estilos
+              </span>
+              <span className="text-[9.5px] text-white/55 font-medium max-w-[78px] truncate">
+                {activeStyleSummary}
+              </span>
+            </div>
           </button>
         </div>
 
-        {/* Clean 3-Mode Ergonomic Segmented Dock (Video | Foto | Escáner) */}
+        {/* Apple iOS Liquid Glass 3-Mode Capsule Switcher (Video | Foto | Escáner) */}
         <div className="px-4 pb-3 pt-1 max-w-md w-full mx-auto">
-          <nav className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/[0.07] border border-white/[0.11] backdrop-blur-md">
+          <nav className="grid grid-cols-3 gap-1 ios-segmented-dark">
             {MODE_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.id;
@@ -2401,12 +2556,12 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     active
                       ? {
                           background: uiTheme.activeBg,
-                          boxShadow: `0 6px 18px ${uiTheme.glow}`,
+                          boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 14px ${uiTheme.glow}`,
                         }
                       : undefined
                   }
-                  className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 relative flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                    active ? 'text-white' : 'text-slate-300/90 hover:text-white hover:bg-white/[0.07]'
+                  className={`min-h-[40px] px-3 py-2 rounded-full text-xs font-semibold relative flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    active ? 'text-white' : 'text-white/70 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -2420,9 +2575,9 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
       {/* Quick Note Modal */}
       {quickNoteOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 safe-area-shell flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white text-slate-900 p-5 shadow-2xl">
-            <h3 className="text-base font-bold">Nota rápida en sello</h3>
+        <div className="fixed inset-0 z-50 ios-modal-backdrop safe-area-shell flex items-center justify-center p-4">
+          <div className="w-full max-w-sm ios-modal-card text-slate-900 p-5">
+            <h3 className="text-[17px] font-bold tracking-tight">Nota rápida en sello</h3>
             <p className="text-xs text-slate-500 mt-1">
               Escribe o dicta por voz el texto que se estampará en la foto.
             </p>
@@ -2433,7 +2588,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 onUpdateTemplate({...template, noteText: val, showNote: true})
               }
               placeholder="Ej. Entrega de transformador sector norte sin novedad..."
-              className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:outline-none gc-focus"
+              className="mt-3 w-full ios-input p-3 text-sm"
             />
             <div className="mt-4 flex items-center justify-between gap-2">
               <VoiceDictationButton
@@ -2449,7 +2604,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickNoteOpen(false)}
-                className="px-4 py-2 rounded-xl gc-btn-primary text-sm font-semibold cursor-pointer"
+                className="px-5 py-2 rounded-full gc-btn-primary text-sm font-semibold cursor-pointer"
               >
                 Listo
               </button>
@@ -2460,15 +2615,15 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
       {/* "¿Dónde estoy?" — Modern Nearby PDV Picker (Prioritizing Registered Leader Stores & Clean UI) */}
       {locationModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs safe-area-shell flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto border border-slate-100">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop safe-area-shell flex items-center justify-center p-4">
+          <div className="w-full max-w-md ios-modal-card text-slate-900 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[11px] gc-icon-tile-solid flex items-center justify-center shrink-0">
                   <Store className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-extrabold text-slate-900 leading-tight truncate">
+                  <h3 className="text-[17px] font-bold text-slate-900 leading-tight tracking-tight truncate">
                     ¿Dónde estoy?
                   </h3>
                   <p className="text-[11px] text-slate-500 truncate">
@@ -2479,7 +2634,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               <button
                 type="button"
                 onClick={handleManualNearbyRefresh}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl gc-surface-soft text-xs font-bold gc-text-accent cursor-pointer shrink-0 active:scale-95 transition-transform"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full gc-btn-soft text-xs font-semibold cursor-pointer shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshingNearby ? 'animate-spin' : ''}`} />
                 <span>{refreshingNearby ? 'Buscando...' : 'Actualizar'}</span>
@@ -2518,8 +2673,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `~${m} m`;
               };
 
-              // 1. Registered PDVs from Album (ALWAYS prioritized & sorted closest first)
-              for (const reg of registeredMatches) {
+              // 1. Genuinely nearby registered PDVs (<=350m or strong address match) ALWAYS come first
+              const nearbyRegisteredMatches = registeredMatches.filter((r) => r.isNearbyMatch);
+              const otherRegisteredMatches = registeredMatches.filter((r) => !r.isNearbyMatch);
+
+              for (const reg of nearbyRegisteredMatches) {
                 pushOption({
                   value: reg.name,
                   subtitle: reg.subtitle || 'Tienda registrada en tu Álbum',
@@ -2530,17 +2688,19 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 });
               }
 
-              // 2. Closest live target brand or smart suggestion
-              const nearestBrand = (telemetry.nearbyPlaces || []).find((p) => p.isBrand);
-              if (nearestBrand) {
+              // 2. Live GPS places strictly by proximity (e.g. Rappi, Bomba de Esso, stores, malls)
+              for (const place of telemetry.nearbyPlaces || []) {
+                if (!place.name) continue;
                 pushOption({
-                  value: nearestBrand.name,
-                  subtitle: nearestBrand.subtitle || 'Local cercano detectado por GPS',
-                  distanceText: formatDist(nearestBrand.distanceM),
-                  isBrand: true,
+                  value: place.name,
+                  subtitle: place.subtitle || (place.isMall ? 'Centro Comercial' : 'Lugar cercano GPS'),
+                  distanceText: formatDist(place.distanceM),
+                  isBrand: place.isBrand,
+                  isMall: place.isMall,
                 });
               }
-              if (smartSuggestion) {
+
+              if (smartSuggestion && smartSuggestion !== 'No aplica') {
                 pushOption({
                   value: smartSuggestion,
                   subtitle: 'Sugerencia automática según tu ubicación',
@@ -2548,13 +2708,13 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 });
               }
 
-              // 3. Priority brand + mall suggestions (ONLY Popsy, Juan Valdez, Popsy + Kokoriko)
+              // 3. Priority brand + mall suggestions (ONLY Popsy, Juan Valdez, Popsy + Cookie Jaar)
               if (telemetry.detectedMallName) {
                 const cleanMall = telemetry.detectedMallName
                   .replace(/^(centro comercial|c\.?c\.?|mall|plaza comercial)\s+/i, '')
                   .trim();
                 if (cleanMall) {
-                  for (const prefix of ['Popsy', 'Juan Valdez', 'Popsy + Kokoriko']) {
+                  for (const prefix of ['Popsy', 'Juan Valdez', 'Popsy + Cookie Jaar']) {
                     pushOption({
                       value: `${prefix} ${cleanMall}`,
                       subtitle: `Sede en ${cleanMall}`,
@@ -2564,17 +2724,23 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 }
               }
 
-              // 4. Remaining nearby GPS places sorted by proximity
-              for (const place of telemetry.nearbyPlaces || []) {
-                if (!place.name) continue;
+              // 4. Other registered PDVs from Album (for manual pick if needed)
+              for (const reg of otherRegisteredMatches) {
                 pushOption({
-                  value: place.name,
-                  subtitle: place.subtitle || (place.isMall ? 'Centro Comercial' : 'Cerca de ti'),
-                  distanceText: formatDist(place.distanceM),
-                  isBrand: place.isBrand,
-                  isMall: place.isMall,
+                  value: reg.name,
+                  subtitle: reg.subtitle || 'Tienda registrada en tu Álbum',
+                  distanceText: formatDist(reg.distanceM),
+                  isRegistered: true,
+                  isBrand: true,
+                  brandLabel: reg.brandLabel,
                 });
               }
+
+              // 5. Explicit "No aplica" option when no specific business applies
+              pushOption({
+                value: 'No aplica',
+                subtitle: 'Sin establecimiento comercial específico',
+              });
 
               const recommendedOpt = options[0] || null;
               const q = nearbySearchQuery.trim().toLowerCase();
@@ -2605,14 +2771,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setNearbyDropdownOpen((open) => !open)}
-                        className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/90 hover:bg-slate-100/80 px-3.5 py-3 text-left transition-colors cursor-pointer"
+                        className="w-full flex items-center justify-between gap-3 rounded-[16px] border border-black/[0.08] bg-[#F2F2F7] hover:bg-[#E8E8ED] px-3.5 py-3 text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <span className="w-8 h-8 rounded-xl gc-surface-soft flex items-center justify-center shrink-0">
-                            <MapPin className="w-4 h-4 gc-icon-accent" />
+                          <span className="w-8 h-8 rounded-[10px] gc-icon-tile flex items-center justify-center shrink-0">
+                            <MapPin className="w-4 h-4" />
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-extrabold text-slate-900 truncate">
+                            <p className="text-[13px] font-semibold text-slate-900 truncate">
                               {selectedOption?.value ||
                                 recommendedOpt?.value ||
                                 'Seleccionar punto de venta'}
@@ -2620,50 +2786,47 @@ export const CameraView: React.FC<CameraViewProps> = ({
                             <p className="text-[11px] text-slate-500 truncate">
                               {selectedOption?.subtitle ||
                                 recommendedOpt?.subtitle ||
-                                'Toca para ver la lista desplegable'}
+                                'Toca para abrir la lista desplegable'}
                             </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {(selectedOption?.distanceText || recommendedOpt?.distanceText) && (
-                            <span className="text-[10px] font-mono-tabular font-bold gc-surface-soft gc-text-accent px-2 py-0.5 rounded-lg">
+                            <span className="text-[11px] font-mono-tabular font-semibold gc-text-accent">
                               {selectedOption?.distanceText || recommendedOpt?.distanceText}
                             </span>
                           )}
-                          <ChevronDown
-                            className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
-                              nearbyDropdownOpen ? 'rotate-180' : ''
-                            }`}
-                          />
+                          <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0" />
                         </div>
                       </button>
 
                       {nearbyDropdownOpen && (
-                        <div className="mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                        <div className="mt-2 ios-menu-surface overflow-hidden">
                           {options.length > 5 && (
-                            <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+                            <div className="p-2 border-b border-black/[0.06]">
                               <div className="relative">
-                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                                 <input
                                   type="text"
                                   value={nearbySearchQuery}
                                   onChange={(e) => setNearbySearchQuery(e.target.value)}
-                                  placeholder="Filtrar tienda o lugar cercano..."
-                                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none gc-focus"
+                                  placeholder="Buscar tienda o lugar cercano..."
+                                  className="w-full pl-8 pr-3 py-1.5 rounded-[10px] bg-[#767680]/[0.12] text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none"
                                 />
                               </div>
                             </div>
                           )}
 
-                          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          <div className="max-h-60 overflow-y-auto overscroll-contain">
                             {filteredOptions.length === 0 ? (
-                              <p className="px-3.5 py-4 text-xs text-slate-500 text-center">
+                              <p className="px-3.5 py-4 text-xs text-slate-400 text-center">
                                 No hay coincidencias con "{nearbySearchQuery}".
                               </p>
                             ) : (
-                              filteredOptions.slice(0, 20).map((opt, idx) => {
+                              filteredOptions.slice(0, 22).map((opt, idx) => {
                                 const isSelected =
                                   opt.value.toLowerCase() === pdvDraft.trim().toLowerCase();
+                                const isLast = idx === Math.min(filteredOptions.length, 22) - 1;
                                 return (
                                   <button
                                     key={opt.value}
@@ -2672,20 +2835,36 @@ export const CameraView: React.FC<CameraViewProps> = ({
                                       setPdvDraft(opt.value);
                                       setNearbyDropdownOpen(false);
                                     }}
-                                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                                    style={
+                                      !isLast
+                                        ? {borderBottom: '0.5px solid rgba(60,60,67,0.09)'}
+                                        : undefined
+                                    }
+                                    className={`w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                                       isSelected
-                                        ? 'gc-surface-soft'
-                                        : 'hover:bg-slate-50 bg-white'
+                                        ? 'bg-black/[0.04]'
+                                        : 'hover:bg-black/[0.03] active:bg-black/[0.06]'
                                     }`}
                                   >
+                                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                                      {isSelected && (
+                                        <Check className="w-4 h-4 stroke-[2.5] gc-icon-accent" />
+                                      )}
+                                    </span>
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="text-xs font-bold text-slate-900 truncate">
+                                        <span
+                                          className={`text-[13px] truncate ${
+                                            isSelected
+                                              ? 'font-semibold text-slate-950'
+                                              : 'font-medium text-slate-800'
+                                          }`}
+                                        >
                                           {opt.value}
                                         </span>
-                                        {idx === 0 && !q && (
-                                          <span className="text-[9.5px] font-extrabold gc-bg-accent text-white px-1.5 py-0.5 rounded-md shrink-0">
-                                            Más cercano
+                                        {idx === 0 && !q && opt.value !== 'No aplica' && (
+                                          <span className="text-[10px] font-semibold gc-text-accent shrink-0">
+                                            · Más cercano
                                           </span>
                                         )}
                                       </div>
@@ -2694,16 +2873,11 @@ export const CameraView: React.FC<CameraViewProps> = ({
                                         {opt.subtitle}
                                       </p>
                                     </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {opt.distanceText && (
-                                        <span className="text-[10.5px] font-mono-tabular font-semibold text-slate-500">
-                                          {opt.distanceText}
-                                        </span>
-                                      )}
-                                      {isSelected && (
-                                        <Check className="w-4 h-4 gc-icon-accent shrink-0" />
-                                      )}
-                                    </div>
+                                    {opt.distanceText && (
+                                      <span className="text-[11px] font-mono-tabular font-medium text-slate-400 shrink-0">
+                                        {opt.distanceText}
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })
@@ -2715,8 +2889,8 @@ export const CameraView: React.FC<CameraViewProps> = ({
                   ) : (
                     <div className="rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-500">
                       {refreshingNearby
-                        ? 'Buscando tus tiendas registradas y locales Popsy, Juan Valdez y Popsy + Kokoriko cercanos...'
-                        : 'Toca Actualizar para detectar tu tienda más cercana.'}
+                        ? 'Detectando automáticamente tu ubicación y lugares cercanos...'
+                        : 'Sin establecimientos cercanos detectados (se usará "No aplica").'}
                     </div>
                   )}
                 </div>
@@ -2725,14 +2899,14 @@ export const CameraView: React.FC<CameraViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Nombre del Punto de Venta (aparece destacado en la foto)
+                Nombre del Punto o Lugar (aparece destacado en la foto)
               </label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={pdvDraft}
                   onChange={(e) => setPdvDraft(e.target.value)}
-                  placeholder="Ej. Popsy Alamedas · Juan Valdez · Popsy + Kokoriko"
+                  placeholder="Ej. Rappi · Bomba de Esso · Popsy Alamedas · No aplica"
                   className="flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:bg-white gc-focus"
                 />
                 <VoiceDictationButton
@@ -2743,7 +2917,7 @@ export const CameraView: React.FC<CameraViewProps> = ({
               </div>
             </div>
 
-            {/* Read-only verified full GPS address nomenclature */}
+            {/* Read-only verified full GPS address nomenclature + Postal Code */}
             {(() => {
               const {zoneLine, streetLine} = splitStructuredAddress(
                 telemetry.address || addressDraft,
@@ -2755,20 +2929,29 @@ export const CameraView: React.FC<CameraViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-700">
-                      Dirección GPS detectada
+                      Dirección exacta y código postal
                     </span>
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
                       <Lock className="w-2.5 h-2.5" />
-                      Verificada
+                      Automática GPS
                     </span>
                   </div>
-                  <div className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-0.5 select-none">
+                  <div className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-1 select-none">
                     <p className="font-bold text-slate-900 leading-snug">
                       {streetLine || telemetry.address || 'Obteniendo nomenclatura exacta...'}
                     </p>
                     {zoneLine && (
-                      <p className="text-slate-500 leading-snug">{zoneLine}</p>
+                      <p className="text-slate-600 leading-snug">{zoneLine}</p>
                     )}
+                    <div className="pt-1 border-t border-slate-200/80 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-tabular text-slate-600">
+                      <span>
+                        <strong className="text-slate-800">Código Postal:</strong>{' '}
+                        {telemetry.postalCode || 'Detectando...'}
+                      </span>
+                      {telemetry.plusCode && (
+                        <span className="text-slate-500">Plus: {telemetry.plusCode}</span>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -2796,10 +2979,6 @@ export const CameraView: React.FC<CameraViewProps> = ({
                     {telemetry.accuracyM !== null ? `±${Math.round(telemetry.accuracyM)} m` : '--'}{' '}
                     · Alt:{' '}
                     {telemetry.altitudeM !== null ? `${Math.round(telemetry.altitudeM)} m` : '--'}
-                  </div>
-                  <div className="flex flex-wrap gap-x-3">
-                    <span>CP: {telemetry.postalCode || '--'}</span>
-                    {telemetry.plusCode && <span>Plus: {telemetry.plusCode}</span>}
                   </div>
                   {telemetry.weather && <div>Clima: {telemetry.weather}</div>}
                 </div>

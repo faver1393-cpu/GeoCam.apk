@@ -17,6 +17,7 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -45,6 +46,7 @@ import {
   type WatermarkTemplate,
 } from './types/geocam';
 import {
+  addTeamMemberManually,
   createNewTeamspace,
   createProjectDoc,
   deleteCaptureDoc,
@@ -54,12 +56,14 @@ import {
   joinTeamByInviteCode,
   loadTeamWorkspaceData,
   loadUserTeams,
+  removeTeamMember,
   saveAttendanceLogDoc,
   saveCaptureAndLedger,
   saveChecklistRunDoc,
   signInWithGoogleWorkspace,
   signOutGeoCam,
   subscribeTeamChecklists,
+  subscribeTeamMembers,
   switchActiveTeam,
   testFirestoreConnection,
   updateCaptureDoc,
@@ -152,7 +156,30 @@ const CHECKLIST_DRAFT_STORAGE_KEY = 'geocam_checklist_draft_v1';
 const SEEN_NOTIF_KEYS_STORAGE_KEY = 'geocam_seen_notif_keys_v1';
 const LOCAL_MODE_STORAGE_KEY = 'geocam_local_mode_v1';
 const LOCAL_WORKSPACE_STORAGE_KEY = 'geocam_local_workspace_v1';
+const LOCAL_TEAM_MEMBERS_STORAGE_KEY = 'geocam_local_team_members_v1';
 const LOCAL_CARD_ONBOARDED_KEY = 'geocam_local_card_onboarded_v1';
+
+function loadLocalTeamMembers(teamId: string, ownerName: string, ownerEmail = ''): TeamMember[] {
+  const owner: TeamMember = {
+    uid: 'local_device_user',
+    teamId,
+    displayName: ownerName.trim() || 'Usuario Local',
+    email: ownerEmail.trim() || undefined,
+    role: 'owner',
+  };
+  try {
+    const raw = localStorage.getItem(LOCAL_TEAM_MEMBERS_STORAGE_KEY);
+    if (!raw) return [owner];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [owner];
+    const others = (parsed as TeamMember[]).filter(
+      (m) => m && m.uid && m.uid !== 'local_device_user',
+    );
+    return [owner, ...others];
+  } catch {
+    return [owner];
+  }
+}
 
 interface LocalWorkspaceSnapshot {
   team: Teamspace;
@@ -409,14 +436,14 @@ export default function App() {
 
   const [teams, setTeams] = useState<Teamspace[]>(() => [initialLocalWs.current!.team]);
   const [activeTeam, setActiveTeam] = useState<Teamspace | null>(() => initialLocalWs.current!.team);
-  const [members, setMembers] = useState<TeamMember[]>(() => [
-    {
-      uid: 'local_device_user',
-      teamId: initialLocalWs.current!.team.id,
-      displayName: 'Usuario Local',
-      role: 'owner',
-    },
-  ]);
+  const [members, setMembers] = useState<TeamMember[]>(() => {
+    const prof = loadCorporateProfile();
+    return loadLocalTeamMembers(
+      initialLocalWs.current!.team.id,
+      prof.fullName.trim() || 'Usuario Local',
+      prof.email.trim(),
+    );
+  });
   const [projects, setProjects] = useState<Project[]>(() => initialLocalWs.current!.projects);
   const [activeProjectId, setActiveProjectId] = useState<string>(
     () => initialLocalWs.current!.projects[0]?.id || 'local_proj',
@@ -488,6 +515,9 @@ export default function App() {
   const [albumBinding, setAlbumBinding] = useState<AlbumCameraBinding | null>(null);
   const [pendingAlbumCapture, setPendingAlbumCapture] = useState<PendingAlbumCapture | null>(null);
   const [albumFocusPdvId, setAlbumFocusPdvId] = useState<string | null>(null);
+  const [teamspaceInitialTab, setTeamspaceInitialTab] = useState<
+    'gallery' | 'map' | 'sheet' | 'team'
+  >('gallery');
   const [verifyTargetCapture, setVerifyTargetCapture] = useState<FieldCapture | null>(null);
   const [annotateTarget, setAnnotateTarget] = useState<{
     capture: FieldCapture;
@@ -1037,7 +1067,7 @@ export default function App() {
         fetchLiveWeather(latitude, longitude),
         fetchNearbyPdvServer(latitude, longitude, force),
       ]);
-      const detectedPlace = nearby.detectedPlaceName || geo.premiseName || '';
+      const detectedPlace = nearby.detectedPlaceName || geo.premiseName || 'No aplica';
       const detectedMall = nearby.detectedMallName || '';
       const mergedNearby =
         nearby.nearbyPlaces.length > 0
@@ -1060,10 +1090,9 @@ export default function App() {
         state: geo.state || prev.state || '',
         postalCode: geo.postalCode || prev.postalCode || '',
         plusCode: geo.plusCode || prev.plusCode || '',
-        detectedPlaceName:
-          manualPdvOverrideRef.current || detectedPlace || prev.detectedPlaceName || '',
-        detectedMallName: detectedMall || prev.detectedMallName || '',
-        nearbyPlaces: mergedNearby.length > 0 ? mergedNearby : prev.nearbyPlaces || [],
+        detectedPlaceName: manualPdvOverrideRef.current || detectedPlace,
+        detectedMallName: detectedMall,
+        nearbyPlaces: mergedNearby,
         weather: weather || prev.weather,
       }));
     },
@@ -1117,7 +1146,7 @@ export default function App() {
             setTelemetry((prev) => ({
               ...prev,
               gpsStatus: 'denied',
-              address: 'Permiso GPS desactivado (toca el pin para ajustar)',
+              address: 'Permiso GPS desactivado (activa ubicación para detección automática)',
             }));
             return;
           }
@@ -1128,14 +1157,14 @@ export default function App() {
                 setTelemetry((prev) => ({
                   ...prev,
                   gpsStatus: 'denied',
-                  address: 'No se pudo obtener señal GPS (toca el pin para ajustar)',
+                  address: 'No se pudo obtener señal GPS (revisa permisos de ubicación)',
                 }));
               }
             },
             {enableHighAccuracy: false, timeout: 8000, maximumAge: 60000},
           );
         },
-        {enableHighAccuracy: true, timeout: 7000, maximumAge: force ? 5000 : 15000},
+        {enableHighAccuracy: true, timeout: 7000, maximumAge: force ? 2000 : 10000},
       );
     },
     [resolveLocationMetadata],
@@ -1163,9 +1192,12 @@ export default function App() {
     return undefined;
   }, [user, activeTeam, members, settings.profileMode, section]);
 
-  // Automatically sync closest registered PDV (or GPS-detected store/mall) into active template's PDV field
+  // Automatically sync closest genuine registered PDV (<=350m) OR closest live GPS place
+  // (e.g. Rappi, Bomba de Esso, store, or "No aplica") into active template's PDV field
   useEffect(() => {
     if (manualPdvOverrideRef.current) return;
+    if (telemetry.gpsStatus !== 'locked' && !telemetry.detectedPlaceName) return;
+
     const registeredClosest = matchRegisteredPdvsToLocation(
       albumPdvs,
       telemetry.lat,
@@ -1173,22 +1205,24 @@ export default function App() {
       telemetry.city,
       telemetry.address,
     )[0];
+
+    // Only auto-select a registered Album PDV when genuinely nearby (<=350m or strong address match)
+    const nearbyRegistered = registeredClosest?.isNearbyMatch ? registeredClosest : null;
     const smartPdv =
-      registeredClosest?.name ||
+      nearbyRegistered?.name ||
       resolveSmartPdvName(
         template.id,
         telemetry.detectedPlaceName,
         telemetry.detectedMallName,
-      );
-    if (!smartPdv) return;
+      ) ||
+      'No aplica';
 
-    const DEFAULT_PDV_PLACEHOLDERS = new Set([
-      '',
-      'Tienda / PDV Principal',
-      'Heladería Principal',
-      'PDV Popsy + Cookie Jaar',
-      lastAutoPdvRef.current,
-    ]);
+    // Keep detectedPlaceName synced when a genuinely nearby registered PDV overrides it
+    if (nearbyRegistered?.name && telemetry.detectedPlaceName !== nearbyRegistered.name) {
+      setTelemetry((prev) =>
+        manualPdvOverrideRef.current ? prev : {...prev, detectedPlaceName: nearbyRegistered.name},
+      );
+    }
 
     setTemplate((prev) => {
       const idx = (prev.customFields || []).findIndex((f) =>
@@ -1196,9 +1230,7 @@ export default function App() {
       );
       if (idx === -1) return prev;
       const currentVal = prev.customFields[idx].value.trim();
-      if (!DEFAULT_PDV_PLACEHOLDERS.has(currentVal) || currentVal === smartPdv) {
-        return prev;
-      }
+      if (currentVal === smartPdv) return prev;
       lastAutoPdvRef.current = smartPdv;
       const nextFields = prev.customFields.map((f, i) =>
         i === idx ? {...f, value: smartPdv} : f,
@@ -1207,6 +1239,7 @@ export default function App() {
     });
   }, [
     albumPdvs,
+    telemetry.gpsStatus,
     telemetry.lat,
     telemetry.lng,
     telemetry.city,
@@ -1235,14 +1268,15 @@ export default function App() {
           );
           return {...prev, customFields: nextFields};
         });
-        showToast(`Punto de venta establecido: ${clean}`);
+        showToast(`Punto establecido: ${clean}`);
       }
     },
     [showToast],
   );
 
+  // Automatic continuous GPS tracking + immediate refresh on launch and app resume
   useEffect(() => {
-    refreshTelemetry(false);
+    refreshTelemetry(true);
     const watchId = navigator.geolocation?.watchPosition(
       (pos) => {
         const {latitude, longitude, accuracy, altitude} = pos.coords;
@@ -1255,11 +1289,19 @@ export default function App() {
           altitudeM: altitude,
           gpsStatus: 'locked',
         }));
-        resolveLocationMetadata(latitude, longitude, false);
+        void resolveLocationMetadata(latitude, longitude, false);
       },
       () => {},
       {enableHighAccuracy: true, maximumAge: 3000, timeout: 8000},
     );
+
+    const handleResumeLocation = () => {
+      if (document.visibilityState === 'visible') {
+        refreshTelemetry(false);
+      }
+    };
+    window.addEventListener('focus', handleResumeLocation);
+    document.addEventListener('visibilitychange', handleResumeLocation);
 
     const handleOrientation = (ev: DeviceOrientationEvent) => {
       const compass =
@@ -1273,6 +1315,8 @@ export default function App() {
 
     return () => {
       if (typeof watchId === 'number') navigator.geolocation?.clearWatch(watchId);
+      window.removeEventListener('focus', handleResumeLocation);
+      document.removeEventListener('visibilitychange', handleResumeLocation);
       window.removeEventListener('deviceorientation', handleOrientation);
     };
   }, [refreshTelemetry, resolveLocationMetadata]);
@@ -1326,14 +1370,13 @@ export default function App() {
           setCaptures(localWs.captures);
           setAttendance(localWs.attendance);
           setChecklists(localWs.checklists);
-          setMembers([
-            {
-              uid: 'local_device_user',
-              teamId: localWs.team.id,
-              displayName: corporateProfileRef.current.fullName.trim() || 'Usuario Local',
-              role: 'owner',
-            },
-          ]);
+          setMembers(
+            loadLocalTeamMembers(
+              localWs.team.id,
+              corporateProfileRef.current.fullName.trim() || 'Usuario Local',
+              corporateProfileRef.current.email.trim(),
+            ),
+          );
           return;
         }
 
@@ -1532,6 +1575,82 @@ export default function App() {
 
     return () => unsub();
   }, [activeTeam?.id, user, isSupervisorOrAbove, showToast]);
+
+  // Real-time Firestore listener for team members in Cloud mode + persistence in Local Mode
+  useEffect(() => {
+    if (!user || !activeTeam || activeTeam.id === 'local_team') return;
+    const unsub = subscribeTeamMembers(activeTeam.id, (liveMembers) => {
+      if (liveMembers.length > 0) {
+        setMembers(liveMembers);
+      }
+    });
+    return () => unsub();
+  }, [activeTeam, user]);
+
+  useEffect(() => {
+    if (user && activeTeam && activeTeam.id !== 'local_team') return;
+    try {
+      localStorage.setItem(LOCAL_TEAM_MEMBERS_STORAGE_KEY, JSON.stringify(members));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [members, user, activeTeam]);
+
+  const handleAddTeamMember = useCallback(
+    async (input: {
+      displayName: string;
+      email?: string;
+      role: Exclude<TeamRole, 'owner'>;
+    }): Promise<TeamMember | null> => {
+      if (!activeTeam) return null;
+      const cleanName = input.displayName.trim();
+      if (!cleanName) return null;
+      const cleanEmail = (input.email || '').trim().toLowerCase();
+
+      if (user && activeTeam.id !== 'local_team') {
+        const created = await addTeamMemberManually(activeTeam.id, {
+          displayName: cleanName,
+          email: cleanEmail || undefined,
+          role: input.role,
+        });
+        setMembers((prev) =>
+          prev.some((m) => m.uid === created.uid) ? prev : [...prev, created],
+        );
+        showToast(`${created.displayName} agregado al equipo.`);
+        return created;
+      }
+
+      const localCreated: TeamMember = {
+        uid: `mbr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        teamId: activeTeam.id,
+        displayName: cleanName,
+        email: cleanEmail || undefined,
+        role: input.role,
+        joinedAtIso: new Date().toISOString(),
+      };
+      setMembers((prev) => [...prev, localCreated]);
+      showToast(`${localCreated.displayName} agregado al equipo local.`);
+      return localCreated;
+    },
+    [activeTeam, user, showToast],
+  );
+
+  const handleRemoveTeamMember = useCallback(
+    async (memberId: string): Promise<void> => {
+      if (!activeTeam) return;
+      const target = members.find((m) => m.uid === memberId);
+      if (!target || target.role === 'owner' || target.uid === activeTeam.ownerId) {
+        showToast('No puedes eliminar al líder propietario del equipo.');
+        return;
+      }
+      if (user && activeTeam.id !== 'local_team') {
+        await removeTeamMember(activeTeam.id, memberId);
+      }
+      setMembers((prev) => prev.filter((m) => m.uid !== memberId));
+      showToast(`${target.displayName} eliminado del equipo.`);
+    },
+    [activeTeam, members, user, showToast],
+  );
 
   // Derive live actionable notifications list for the signed-in user
   const teamNotifications = useMemo<TeamNotificationItem[]>(() => {
@@ -2212,7 +2331,7 @@ export default function App() {
   // Public Read-Only Verification View if opened via ?verify=CODE while signed out
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center">
+      <div className="min-h-screen bg-[#F2F2F7] flex items-center justify-center">
         <div className="text-center space-y-2">
           <div className="w-10 h-10 border-4 gc-border-accent border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold text-slate-500">Iniciando GeoCam...</p>
@@ -2223,7 +2342,7 @@ export default function App() {
 
   if (!user && urlVerifyCode) {
     return (
-      <div className="h-[100dvh] bg-[#F4F6F9] safe-area-shell flex flex-col overflow-hidden">
+      <div className="h-[100dvh] bg-[#F2F2F7] safe-area-shell flex flex-col overflow-hidden">
         <header className="h-14 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 font-extrabold text-slate-900">
             <ShieldCheck className="w-5 h-5 gc-icon-accent" />
@@ -2249,20 +2368,23 @@ export default function App() {
   const isManagerProfile = activeProfileMode === 'manager';
 
   const ALL_NAV_ITEMS: Array<{
+    key: string;
     id: AppSection;
+    targetTab?: 'gallery' | 'team';
     label: string;
     icon: React.ComponentType<{className?: string}>;
     managerOnly?: boolean;
   }> = [
-    {id: 'camera', label: 'Cámara', icon: Camera},
-    {id: 'scanner', label: 'Escáner PDF', icon: ScanLine},
-    {id: 'photo_album', label: 'Álbum de Fotos', icon: Images},
-    {id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
-    {id: 'teamspace', label: 'Galería', icon: LayoutDashboard},
-    {id: 'attendance', label: 'Checador / Asistencia', icon: Clock},
-    {id: 'reports', label: 'Informes y Descargas', icon: FileText, managerOnly: true},
-    {id: 'verify', label: 'Verificar', icon: ShieldCheck, managerOnly: true},
-    {id: 'settings', label: 'Ajustes', icon: Settings},
+    {key: 'camera', id: 'camera', label: 'Cámara', icon: Camera},
+    {key: 'scanner', id: 'scanner', label: 'Escáner PDF', icon: ScanLine},
+    {key: 'photo_album', id: 'photo_album', label: 'Álbum de Fotos', icon: Images},
+    {key: 'checklists', id: 'checklists', label: 'Checklists', icon: ClipboardCheck},
+    {key: 'team_hub', id: 'teamspace', targetTab: 'team', label: 'Equipo', icon: Users},
+    {key: 'gallery', id: 'teamspace', targetTab: 'gallery', label: 'Galería', icon: LayoutDashboard},
+    {key: 'attendance', id: 'attendance', label: 'Checador / Asistencia', icon: Clock},
+    {key: 'reports', id: 'reports', label: 'Informes y Descargas', icon: FileText, managerOnly: true},
+    {key: 'verify', id: 'verify', label: 'Verificar', icon: ShieldCheck, managerOnly: true},
+    {key: 'settings', id: 'settings', label: 'Ajustes', icon: Settings},
   ];
   const NAV_ITEMS = isManagerProfile
     ? ALL_NAV_ITEMS
@@ -2288,77 +2410,97 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex overflow-hidden bg-[#F4F6F9]">
-        {/* Desktop 256px Navigation Sidebar */}
-        <aside className="hidden lg:flex w-64 shrink-0 bg-white border-r border-slate-200 flex-col justify-between">
-          <div className="p-4 space-y-5">
-            <div className="flex items-center justify-between">
+      <div className="flex-1 min-h-0 flex overflow-hidden bg-[#F2F2F7]">
+        {/* Desktop Apple iPadOS/macOS Frosted Translucent Sidebar */}
+        <aside className="hidden lg:flex w-64 shrink-0 ios-sidebar flex-col justify-between">
+          <div className="p-4 space-y-5 overflow-y-auto">
+            <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2.5">
                 <img
                   src={getAppIconOption(settings.appIconColor).src192}
                   alt="GeoCam"
                   referrerPolicy="no-referrer"
                   style={{backgroundColor: getAppIconOption(settings.appIconColor).bgHex}}
-                  className="w-9 h-9 rounded-xl object-cover shadow-xs border border-slate-200 shrink-0"
+                  className="w-10 h-10 rounded-[12px] object-cover shadow-sm border border-black/10 shrink-0"
                 />
-                <div>
-                  <span className="text-base font-extrabold text-slate-900 tracking-tight block leading-none">
+                <div className="min-w-0">
+                  <span className="text-[16px] font-bold text-slate-900 tracking-tight block leading-tight">
                     GeoCam
                   </span>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] font-medium text-slate-500 truncate block">
                     {activeTeam?.name || 'Teamspace'}
                   </span>
                 </div>
               </div>
             </div>
 
-            <nav className="space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = section === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSection(item.id);
-                      if (item.id === 'camera') setCameraMode('photo');
-                    }}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: uiTheme.softBg,
-                            color: uiTheme.textOnLight,
-                          }
-                        : undefined
-                    }
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                      active
-                        ? ''
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span className="flex-1 text-left">{item.label}</span>
-                    {item.id === 'checklists' && unreadNotificationCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold leading-none">
-                        {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+            <div>
+              <p className="px-3 mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                Navegación
+              </p>
+              <nav className="space-y-0.5">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    item.id === 'teamspace'
+                      ? section === 'teamspace' &&
+                        (item.targetTab === 'team'
+                          ? teamspaceInitialTab === 'team'
+                          : teamspaceInitialTab !== 'team')
+                      : section === item.id;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        if (item.targetTab) setTeamspaceInitialTab(item.targetTab);
+                        setSection(item.id);
+                        if (item.id === 'camera') setCameraMode('photo');
+                      }}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: uiTheme.softBg,
+                              color: uiTheme.textOnLight,
+                            }
+                          : undefined
+                      }
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[11px] text-[13.5px] font-semibold cursor-pointer ${
+                        active
+                          ? 'shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)]'
+                          : 'text-slate-700 hover:bg-black/[0.045] hover:text-slate-900'
+                      }`}
+                    >
+                      <span
+                        className="w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0"
+                        style={
+                          active
+                            ? {background: uiTheme.activeBg, color: '#ffffff'}
+                            : {backgroundColor: 'rgba(118,118,128,0.1)', color: uiTheme.primary}
+                        }
+                      >
+                        <Icon className="w-3.5 h-3.5" />
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+                      <span className="flex-1 text-left truncate">{item.label}</span>
+                      {item.id === 'checklists' && unreadNotificationCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold leading-none">
+                          {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
           </div>
 
-          <div className="p-4 border-t border-slate-100 space-y-3">
+          <div className="p-3.5 border-t border-black/[0.07] space-y-2.5">
             <PWAInstallButton />
             {isLocalMode && (
               <button
                 type="button"
                 onClick={() => handleGoogleSignIn(false)}
-                style={{background: uiTheme.activeBg}}
-                className="w-full py-2 px-3 rounded-xl text-white text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer shadow-xs"
+                className="w-full py-2.5 px-3 rounded-full gc-btn-primary text-xs font-semibold cursor-pointer"
               >
                 Iniciar sesión con Google
               </button>
@@ -2366,14 +2508,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-left cursor-pointer"
+              className="w-full flex items-center gap-2.5 p-2 rounded-[14px] hover:bg-black/[0.045] text-left cursor-pointer"
             >
               {effectiveUserPhoto ? (
                 <img
                   src={effectiveUserPhoto}
                   alt={effectiveUserName || 'Perfil'}
                   referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full object-cover border border-slate-200"
+                  className="w-8 h-8 rounded-full object-cover border border-black/10"
                 />
               ) : (
                 <div
@@ -2384,7 +2526,7 @@ export default function App() {
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-900 truncate">
+                <p className="text-xs font-semibold text-slate-900 truncate">
                   {effectiveUserName || 'Usuario GeoCam'}
                 </p>
                 <p className="text-[11px] text-slate-500 truncate">
@@ -2397,31 +2539,31 @@ export default function App() {
 
         {/* Main Content Stage */}
         <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-          {/* Mobile Sub-Header when outside CameraView */}
+          {/* Apple iOS Frosted Mobile Navigation Bar when outside CameraView */}
           {section !== 'camera' && (
-            <header className="lg:hidden h-13 px-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <header className="lg:hidden h-13 px-3 ios-glass-light flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setCameraMode('photo');
                   setSection('camera');
                 }}
-                style={{
-                  backgroundColor: uiTheme.softBg,
-                  color: uiTheme.textOnLight,
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold active:scale-95 transition-transform cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full gc-btn-soft text-xs font-semibold cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 -ml-0.5" />
                 <span>Cámara</span>
               </button>
-              <span className="text-sm font-extrabold text-slate-900 truncate">
-                {NAV_ITEMS.find((n) => n.id === section)?.label}
+              <span className="text-[15px] font-semibold text-slate-900 tracking-tight truncate">
+                {section === 'teamspace'
+                  ? teamspaceInitialTab === 'team'
+                    ? 'Equipo'
+                    : 'Galería'
+                  : NAV_ITEMS.find((n) => n.id === section)?.label}
               </span>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-transform cursor-pointer"
+                className="px-3 py-1.5 ios-bar-btn-light text-xs font-semibold cursor-pointer"
               >
                 Menú
               </button>
@@ -2469,8 +2611,14 @@ export default function App() {
                   setVerifyTargetCapture(captures[0] || null);
                   setSection('verify');
                 }}
-                onOpenGallery={() => setSection('teamspace')}
-                onOpenTeamspace={() => setSection('teamspace')}
+                onOpenGallery={() => {
+                  setTeamspaceInitialTab('gallery');
+                  setSection('teamspace');
+                }}
+                onOpenTeamspace={() => {
+                  setTeamspaceInitialTab('gallery');
+                  setSection('teamspace');
+                }}
                 notifications={teamNotifications}
                 unreadNotificationCount={unreadNotificationCount}
                 onOpenChecklistNotification={handleOpenChecklistNotification}
@@ -2566,7 +2714,10 @@ export default function App() {
                     `Cámara lista (solo geolocalización) · ${binding.nombrePdv} · ${binding.ranura}`,
                   );
                 }}
-                onOpenTeamHub={() => setSection('teamspace')}
+                onOpenTeamHub={() => {
+                  setTeamspaceInitialTab('team');
+                  setSection('teamspace');
+                }}
                 onBackToCamera={() => {
                   setCameraMode('photo');
                   setSection('camera');
@@ -2580,6 +2731,7 @@ export default function App() {
             {section === 'teamspace' && (
               <TeamspaceView
                 uiThemePreset={settings.uiTheme}
+                initialTab={teamspaceInitialTab}
                 user={user}
                 activeTeam={activeTeam}
                 members={members}
@@ -2587,6 +2739,7 @@ export default function App() {
                 captures={captures}
                 attendance={attendance}
                 currentUserId={effectiveUserId}
+                currentUserName={effectiveUserName}
                 currentUserEmail={effectiveUserEmail}
                 checklistsCount={checklists.length}
                 kmlLayers={kmlLayers}
@@ -2661,6 +2814,8 @@ export default function App() {
                   );
                   showToast('Rol del integrante actualizado.');
                 }}
+                onAddMember={handleAddTeamMember}
+                onRemoveMember={handleRemoveTeamMember}
                 onAnnotateCapture={(capture, imageUrl) =>
                   setAnnotateTarget({capture, imageUrl})
                 }
@@ -2889,7 +3044,14 @@ export default function App() {
         onJoinTeam={handleJoinTeamAndSwitch}
         onOpenSettings={() => setSection('settings')}
         onOpenTemplates={() => setTemplateSheetMode('catalog')}
-        onOpenTeamspace={() => setSection('teamspace')}
+        onOpenTeamspace={() => {
+          setTeamspaceInitialTab('gallery');
+          setSection('teamspace');
+        }}
+        onOpenTeamHub={() => {
+          setTeamspaceInitialTab('team');
+          setSection('teamspace');
+        }}
         onOpenScanner={() => setSection('scanner')}
         onOpenPhotoAlbum={() => setSection('photo_album')}
         onOpenChecklists={() => setSection('checklists')}
@@ -3011,14 +3173,14 @@ export default function App() {
 
       {/* Mandatory Google Drive Write Confirmation Modal (workspace-integration rule) */}
       {driveConfirmQueue && (
-        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-md w-full p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-[12px] gc-icon-tile-solid flex items-center justify-center shrink-0">
                 <CloudUpload className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
                   Confirmar subida a Google Drive
                 </h3>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -3028,7 +3190,7 @@ export default function App() {
               </div>
             </div>
 
-            <ul className="max-h-36 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs font-mono-tabular text-slate-700 space-y-1">
+            <ul className="max-h-36 overflow-y-auto rounded-[14px] bg-[#F2F2F7] border border-black/[0.06] p-3 text-xs font-mono-tabular text-slate-700 space-y-1">
               {driveConfirmQueue.map((c) => (
                 <li key={c.id} className="truncate">
                   • {c.projectName}/{c.fileName}
@@ -3041,7 +3203,7 @@ export default function App() {
                 type="button"
                 disabled={driveUploading}
                 onClick={() => setDriveConfirmQueue(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3049,7 +3211,7 @@ export default function App() {
                 type="button"
                 disabled={driveUploading}
                 onClick={executeConfirmedDriveUpload}
-                className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
+                className="flex-1 py-2.5 rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {driveUploading ? 'Subiendo...' : 'Confirmar y subir'}
               </button>
@@ -3245,17 +3407,17 @@ export default function App() {
       {justUpdatedFrom &&
         !showLocalCardSetup &&
         otaUpdate?.status !== 'update_available' && (
-          <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-sm safe-area-shell flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden">
-              <div className="px-5 pt-5 pb-4 bg-gradient-to-br from-emerald-50 via-white to-white border-b border-slate-100 flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+          <div className="fixed inset-0 z-[75] ios-modal-backdrop safe-area-shell flex items-center justify-center p-4">
+            <div className="w-full max-w-md ios-modal-card text-slate-900 overflow-hidden">
+              <div className="px-5 pt-5 pb-4 bg-gradient-to-br from-emerald-50/80 via-white to-white border-b border-black/[0.06] flex items-center gap-3">
+                <div className="w-11 h-11 rounded-[13px] gc-icon-tile-solid flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <div>
-                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                  <span className="inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full gc-surface-soft gc-text-accent">
                     Actualización completada
                   </span>
-                  <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                  <h3 className="text-[16px] font-bold text-slate-900 tracking-tight mt-0.5">
                     GeoCam se actualizó a la v{CURRENT_APP_VERSION}
                   </h3>
                   <p className="text-[11px] text-slate-500 font-mono-tabular">
@@ -3267,8 +3429,8 @@ export default function App() {
               <div className="p-5 space-y-4">
                 <p className="text-xs text-slate-600 leading-relaxed">{CURRENT_RELEASE_NOTES}</p>
 
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <div className="rounded-[16px] bg-[#F2F2F7] border border-black/[0.06] p-3.5 space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 gc-icon-accent" />
                     <span>Novedades de esta versión</span>
                   </p>
@@ -3279,7 +3441,7 @@ export default function App() {
                         <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 leading-snug">
                           <span
                             className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                              isRemoved ? 'bg-rose-500' : 'gc-bg-accent'
+                              isRemoved ? 'bg-[#FF3B30]' : 'gc-bg-accent'
                             }`}
                           />
                           <span>{item}</span>
@@ -3295,7 +3457,7 @@ export default function App() {
                     markCurrentVersionSeen();
                     setJustUpdatedFrom(null);
                   }}
-                  className="w-full py-3 rounded-2xl gc-btn-primary text-sm font-bold cursor-pointer shadow-xs"
+                  className="w-full py-3 rounded-full gc-btn-primary text-sm font-semibold cursor-pointer"
                 >
                   Entendido, continuar
                 </button>
@@ -3307,20 +3469,20 @@ export default function App() {
       {/* Share GeoCam App (Promo Card + Native Android Share Sheet) */}
       {shareAppModalOpen && (
         <div
-          className="fixed inset-0 z-[78] bg-slate-950/80 backdrop-blur-sm safe-area-shell flex items-center justify-center p-4"
+          className="fixed inset-0 z-[78] ios-modal-backdrop safe-area-shell flex items-center justify-center p-4"
           onClick={() => setShareAppModalOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col"
+            className="w-full max-w-md ios-modal-card text-slate-900 overflow-hidden max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[11px] gc-icon-tile-solid flex items-center justify-center shrink-0">
                   <Share2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">Compartir GeoCam</h3>
+                  <h3 className="text-[15px] font-bold text-slate-900 tracking-tight">Compartir GeoCam</h3>
                   <p className="text-[11px] text-slate-500">
                     Envía la tarjeta promocional y el enlace del APK
                   </p>
@@ -3330,7 +3492,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShareAppModalOpen(false)}
                 aria-label="Cerrar compartir app"
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="w-8 h-8 rounded-full ios-bar-btn-light text-slate-600 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3338,7 +3500,7 @@ export default function App() {
 
             <div className="p-4 space-y-3.5 overflow-y-auto">
               {/* Visual Promo Card Preview */}
-              <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 aspect-[4/3] shadow-sm">
+              <div className="rounded-[18px] overflow-hidden border border-black/[0.08] bg-slate-950 aspect-[4/3] shadow-sm">
                 <img
                   src={sharePromoPreviewUrl || geocamShareBgUrl}
                   alt="Tarjeta promocional de GeoCam"
@@ -3347,7 +3509,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+              <div className="rounded-[16px] bg-[#F2F2F7] border border-black/[0.06] p-3 space-y-1.5">
                 <p className="text-xs font-bold text-slate-800">
                   ¿Qué recibe la persona al compartir?
                 </p>
@@ -3365,7 +3527,7 @@ export default function App() {
                   onClick={() => {
                     void handleLaunchNativeAppShare();
                   }}
-                  className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 rounded-full gc-btn-primary text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>
@@ -3385,7 +3547,7 @@ export default function App() {
                     navigator.clipboard?.writeText(msg).catch(() => {});
                     showToast('Mensaje con descripción y enlace del APK copiado.');
                   }}
-                  className="w-full py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-full ios-bar-btn-light text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copiar mensaje y enlace del APK</span>

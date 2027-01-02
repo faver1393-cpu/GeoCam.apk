@@ -156,23 +156,23 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
     const isBrand = isCorporateBrandTemplate(template.id);
 
     return (
-      <div className="fixed inset-0 z-50 bg-white safe-area-shell flex flex-col">
-        <header className="h-14 px-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+      <div className="fixed inset-0 z-50 bg-[#F2F2F7] safe-area-shell flex flex-col">
+        <header className="h-14 px-4 ios-glass-light flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={() => onChangeMode('editor')}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-700 cursor-pointer"
+            className="w-9 h-9 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-700 cursor-pointer"
           >
-            <ChevronLeft className="w-6 h-6" />
+            <ChevronLeft className="w-5 h-5" />
           </button>
-          <h2 className="text-base font-bold text-slate-900">Tarjeta de Visita</h2>
+          <h2 className="text-[16px] font-bold text-slate-900 tracking-tight">Tarjeta de Visita</h2>
           <button
             type="button"
             onClick={() => {
               updateBc({enabled: true});
               onChangeMode('editor');
             }}
-            className="px-4 py-1.5 rounded-lg gc-btn-primary text-sm font-semibold cursor-pointer shadow-xs"
+            className="px-4 py-1.5 rounded-full gc-btn-primary text-xs font-semibold cursor-pointer"
           >
             Hecho
           </button>
@@ -214,7 +214,7 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
             onChange={(e) => handleImageUpload(e, (url) => updateBc({logoDataUrl: url}))}
           />
 
-          <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-white">
+          <div className="ios-grouped-card divide-y divide-black/[0.06] overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3.5">
               <label className="flex items-center gap-3 cursor-pointer">
                 <input
@@ -373,10 +373,10 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
     };
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 safe-area-shell flex flex-col justify-end">
+      <div className="fixed inset-0 z-50 ios-modal-backdrop safe-area-shell flex flex-col justify-end">
         {/* Live WYSIWYG Watermark Preview Header (includes White Business Card Footer when enabled) */}
-        <div className="px-4 py-3 bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 border-b border-white/10 max-h-[38vh] overflow-y-auto">
-          <div className="max-w-xl mx-auto rounded-xl overflow-hidden border border-white/15 bg-slate-900/50">
+        <div className="px-4 py-3 bg-gradient-to-b from-slate-900/95 via-slate-950/90 to-slate-950/85 border-b border-white/10 max-h-[38vh] overflow-y-auto">
+          <div className="max-w-xl mx-auto rounded-[18px] overflow-hidden border border-white/15 bg-slate-900/60">
             <div className="p-3">
               <LiveWatermarkHud
                 template={template}
@@ -401,10 +401,13 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
         </div>
 
         {/* Bottom Sheet Body */}
-        <div className="bg-white rounded-t-3xl max-h-[62vh] flex flex-col max-w-xl w-full mx-auto shadow-2xl">
-          <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="ios-sheet-card rounded-t-[28px] max-h-[62vh] flex flex-col max-w-xl w-full mx-auto overflow-hidden">
+          <div className="pt-2.5">
+            <div className="ios-grabber" />
+          </div>
+          <div className="px-5 py-3 border-b border-black/[0.06] flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 truncate">
+              <h2 className="text-[16px] font-bold text-slate-900 tracking-tight truncate">
                 Editar · {template.name}
               </h2>
             </div>
@@ -1683,11 +1686,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 safe-area-shell flex flex-col justify-end">
+    <div className="fixed inset-0 z-50 ios-modal-backdrop safe-area-shell flex flex-col justify-end">
       <div className="flex-1" onClick={() => onChangeMode('closed')} />
-      <div className="bg-white rounded-t-3xl max-h-[78vh] flex flex-col max-w-xl w-full mx-auto shadow-2xl">
+      <div className="ios-sheet-card rounded-t-[28px] max-h-[80vh] flex flex-col max-w-xl w-full mx-auto overflow-hidden">
+        <div className="pt-2.5">
+          <div className="ios-grabber" />
+        </div>
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="px-5 py-3 border-b border-black/[0.06] flex items-center justify-between">
           <button
             type="button"
             onClick={() => {
@@ -1695,16 +1701,16 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               onChangeMode('closed');
             }}
             title="Sin marca de agua"
-            className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer ${
+            className={`w-9 h-9 flex items-center justify-center rounded-full cursor-pointer ${
               template.id === 'none'
                 ? 'gc-btn-soft'
-                : 'text-slate-500 hover:bg-slate-100'
+                : 'ios-bar-btn-light text-slate-600'
             }`}
           >
-            <Ban className="w-5 h-5" />
+            <Ban className="w-4.5 h-4.5" />
           </button>
           <div className="text-center">
-            <h2 className="text-base font-bold text-slate-900">Plantillas Editables</h2>
+            <h2 className="text-[16px] font-bold text-slate-900 tracking-tight">Plantillas Editables</h2>
             <p className="text-[11px] text-slate-500">
               17 precargadas + {savedTemplates.length} personalizadas
             </p>
@@ -1712,14 +1718,14 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
           <button
             type="button"
             onClick={() => onChangeMode('closed')}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center text-slate-600 ios-bar-btn-light rounded-full cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4.5 h-4.5" />
           </button>
         </div>
 
         {/* Search + Category Pills */}
-        <div className="px-4 pt-3 pb-2 space-y-2.5 border-b border-slate-100">
+        <div className="px-4 pt-3 pb-2.5 space-y-2.5 border-b border-black/[0.06]">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -1727,20 +1733,20 @@ export const TemplateSheets: React.FC<TemplateSheetsProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar plantilla (Juan Valdez, Popsy, Cookie Jaar, obra, mapa...)"
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs gc-focus"
+              className="w-full pl-9 pr-3 py-2 ios-input text-xs"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {CATEGORY_TABS.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   activeCategory === cat.id
-                    ? 'gc-btn-primary shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'gc-btn-primary'
+                    : 'ios-bar-btn-light text-slate-600'
                 }`}
               >
                 {cat.label}

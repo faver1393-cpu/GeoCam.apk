@@ -158,7 +158,7 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
     ledgerEntry?.sha256 === uploadedSha256;
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7] p-4 sm:p-6">
       <div className="max-w-4xl mx-auto space-y-5">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
@@ -170,7 +170,7 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
         </div>
 
         {/* 14-Char Code Lookup Bar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+        <div className="ios-grouped-card p-5 space-y-3">
           <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
             Consultar Código de Foto (14 caracteres alfanuméricos)
           </label>
@@ -300,7 +300,7 @@ export const VerificationCenter: React.FC<VerificationCenterProps> = ({
         )}
 
         {/* File Hash Comparison + Gemini AI Forensic Inspector */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="ios-grouped-card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">

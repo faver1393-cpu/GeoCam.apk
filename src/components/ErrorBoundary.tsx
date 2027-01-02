@@ -31,7 +31,7 @@ export class ErrorBoundary extends React.Component<{children: React.ReactNode}, 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] p-6">
+        <div className="min-h-screen flex items-center justify-center bg-[#F2F2F7] p-6">
           <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900">No se pudo completar la operación</h2>
             <p className="mt-2 text-sm text-slate-600 break-words">{this.state.message}</p>

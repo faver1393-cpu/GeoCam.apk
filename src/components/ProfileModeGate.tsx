@@ -22,7 +22,7 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
   const iconOpt = getAppIconOption(appIconColor);
 
   return (
-    <div className="fixed inset-0 z-[90] bg-[#F4F6F9] safe-area-shell flex flex-col overflow-y-auto">
+    <div className="fixed inset-0 z-[90] bg-[#F2F2F7] safe-area-shell flex flex-col overflow-y-auto">
       <div className="flex-1 flex items-center justify-center p-5 sm:p-8">
         <div className="w-full max-w-2xl space-y-6">
           {/* Header */}
@@ -33,11 +33,11 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
                 alt="GeoCam"
                 referrerPolicy="no-referrer"
                 style={{backgroundColor: iconOpt.bgHex}}
-                className="w-16 h-16 rounded-2xl shadow-lg border border-black/10 object-cover"
+                className="w-16 h-16 rounded-[18px] shadow-lg border border-black/10 object-cover"
               />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
                 Bienvenido a GeoCam
               </h1>
               <p className="text-sm text-slate-600 mt-1.5 max-w-md mx-auto leading-relaxed">
@@ -52,24 +52,20 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
             <button
               type="button"
               onClick={() => onSelectMode('leader')}
-              className="group text-left bg-white rounded-3xl border-2 border-slate-200 hover:border-slate-300 p-5 sm:p-6 shadow-sm hover:shadow-lg transition-all flex flex-col justify-between gap-5 cursor-pointer active:scale-[0.99]"
+              className="group text-left ios-grouped-card rounded-[26px] p-5 sm:p-6 hover:shadow-md flex flex-col justify-between gap-5 cursor-pointer"
             >
               <div className="space-y-3.5">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center border"
-                  style={{
-                    backgroundColor: uiTheme.softBg,
-                    borderColor: uiTheme.softBorder,
-                    color: uiTheme.primary,
-                  }}
+                  className="w-12 h-12 rounded-[14px] flex items-center justify-center text-white shadow-xs"
+                  style={{background: uiTheme.activeBg}}
                 >
                   <Store className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Punto de Venta
                   </p>
-                  <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
+                  <h2 className="text-lg font-bold text-slate-900 mt-0.5 tracking-tight">
                     Líder de Punto / Usuario
                   </h2>
                   <p className="text-xs text-slate-600 mt-2 leading-relaxed">
@@ -79,10 +75,7 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
                 </div>
               </div>
 
-              <div
-                style={{background: uiTheme.activeBg, boxShadow: `0 6px 18px ${uiTheme.glow}`}}
-                className="w-full py-3 px-4 rounded-2xl text-white text-sm font-bold flex items-center justify-between group-hover:opacity-95 transition-opacity"
-              >
+              <div className="w-full py-3 px-4 rounded-full gc-btn-primary text-sm font-semibold flex items-center justify-between">
                 <span>Entrar como Líder</span>
                 <ArrowRight className="w-4 h-4" />
               </div>
@@ -92,24 +85,20 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
             <button
               type="button"
               onClick={() => onSelectMode('manager')}
-              className="group text-left bg-white rounded-3xl border-2 border-slate-200 hover:border-slate-300 p-5 sm:p-6 shadow-sm hover:shadow-lg transition-all flex flex-col justify-between gap-5 cursor-pointer active:scale-[0.99]"
+              className="group text-left ios-grouped-card rounded-[26px] p-5 sm:p-6 hover:shadow-md flex flex-col justify-between gap-5 cursor-pointer"
             >
               <div className="space-y-3.5">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center border"
-                  style={{
-                    backgroundColor: uiTheme.softBg,
-                    borderColor: uiTheme.softBorder,
-                    color: uiTheme.primary,
-                  }}
+                  className="w-12 h-12 rounded-[14px] flex items-center justify-center text-white shadow-xs"
+                  style={{background: uiTheme.activeBg}}
                 >
                   <Briefcase className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Gestión de Distrito
                   </p>
-                  <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
+                  <h2 className="text-lg font-bold text-slate-900 mt-0.5 tracking-tight">
                     Gerente / Administrador
                   </h2>
                   <p className="text-xs text-slate-600 mt-2 leading-relaxed">
@@ -119,7 +108,7 @@ export const ProfileModeGate: React.FC<ProfileModeGateProps> = ({
                 </div>
               </div>
 
-              <div className="w-full py-3 px-4 rounded-2xl bg-slate-900 group-hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-between transition-colors">
+              <div className="w-full py-3 px-4 rounded-full bg-slate-900 group-hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-between transition-colors shadow-xs">
                 <span>Entrar como Gerente</span>
                 <ArrowRight className="w-4 h-4" />
               </div>

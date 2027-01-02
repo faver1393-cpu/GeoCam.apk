@@ -153,7 +153,7 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#F4F6F9]">
+    <div className="h-full flex flex-col bg-[#F2F2F7]">
       {/* Header matching Screenshot 13 */}
       <div className="px-4 sm:px-6 py-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
@@ -224,7 +224,7 @@ export const ReportsExportView: React.FC<ReportsExportViewProps> = ({
           </div>
 
           {groupedByDate.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+            <div className="ios-grouped-card p-10 text-center text-sm text-slate-500">
               Aún no hay evidencias capturadas para armar informes.
             </div>
           ) : (

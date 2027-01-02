@@ -194,18 +194,81 @@ function hasCompleteStreetNumber(street: string): boolean {
   );
 }
 
+const COLOMBIA_CITY_POSTAL_FALLBACK: Record<string, string> = {
+  monteria: '230001',
+  sincelejo: '700001',
+  cartagena: '130001',
+  'cartagena de indias': '130001',
+  barranquilla: '080001',
+  'santa marta': '470001',
+  valledupar: '200001',
+  riohacha: '440001',
+  bogota: '110111',
+  'bogota d.c.': '110111',
+  medellin: '050001',
+  cali: '760001',
+  'santiago de cali': '760001',
+  bucaramanga: '680001',
+  pereira: '660001',
+  manizales: '170001',
+  armenia: '630001',
+  ibague: '730001',
+  neiva: '410001',
+  villavicencio: '500001',
+  cucuta: '540001',
+  pasto: '520001',
+  popayan: '190001',
+  tunja: '150001',
+  cerete: '230550',
+  lorica: '231020',
+  'santa cruz de lorica': '231020',
+  sahagun: '232540',
+  'planeta rica': '233540',
+  montelibano: '234001',
+  magangue: '132511',
+  turbaco: '131001',
+  soledad: '083001',
+  sabanalarga: '085001',
+  cienaga: '478001',
+  maicao: '442001',
+  aguachica: '205010',
+  apartado: '057840',
+  turbo: '057860',
+  corozal: '705030',
+  tolu: '706010',
+  covenas: '706050',
+};
+
+function resolvePostalCodeFallback(postalCode: string, city: string): string {
+  const clean = (postalCode || '').trim();
+  if (clean) return clean;
+  const normCity = (city || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!normCity) return '';
+  if (COLOMBIA_CITY_POSTAL_FALLBACK[normCity]) return COLOMBIA_CITY_POSTAL_FALLBACK[normCity];
+  for (const [k, v] of Object.entries(COLOMBIA_CITY_POSTAL_FALLBACK)) {
+    if (normCity.includes(k) || k.includes(normCity)) return v;
+  }
+  return '';
+}
+
 /**
  * Enriches a bare road name (e.g. "Carrera 4W") with exact house number or nearest
  * perpendicular cross-street (e.g. "Carrera 4W #32-18" or "Carrera 4W con Calle 32")
- * using Photon + OpenStreetMap Overpass so Colombian street nomenclature is always complete.
+ * AND postal code using Photon + OpenStreetMap Overpass in parallel.
  */
 async function enrichColombianStreetNomenclature(
   lat: number,
   lng: number,
   baseRoad: string,
-): Promise<string> {
+  needPostal = false,
+): Promise<{street: string; postalCode: string}> {
   const cleanRoad = baseRoad.trim();
-  if (cleanRoad && hasCompleteStreetNumber(cleanRoad)) return cleanRoad;
+  const streetComplete = Boolean(cleanRoad && hasCompleteStreetNumber(cleanRoad));
+  if (streetComplete && !needPostal) return {street: cleanRoad, postalCode: ''};
 
   const normalizeRoad = (value: string) =>
     value
@@ -221,35 +284,49 @@ async function enrichColombianStreetNomenclature(
 
   const normBase = normalizeRoad(cleanRoad);
 
-  // 1) Try Photon reverse lookup (fast, returns nearby housenumber + street)
-  const photonPromise = (async (): Promise<{street: string; house: string; cross: string} | null> => {
+  // 1) Try Photon reverse lookup (fast, returns nearby housenumber, street & postcode)
+  const photonPromise = (async (): Promise<{
+    street: string;
+    house: string;
+    cross: string;
+    postcode: string;
+  } | null> => {
     const ctrl = new AbortController();
     const t = window.setTimeout(() => ctrl.abort(), 3200);
     try {
       const res = await fetch(
         `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(
           String(lng),
-        )}&limit=8&radius=0.12`,
+        )}&limit=8&radius=0.15`,
         {headers: {Accept: 'application/json'}, signal: ctrl.signal},
       );
       if (!res.ok || !isJsonResponse(res)) return null;
       const data = (await res.json()) as {
         features?: Array<{
-          properties?: {street?: string; housenumber?: string; name?: string; osm_key?: string};
+          properties?: {
+            street?: string;
+            housenumber?: string;
+            postcode?: string;
+            name?: string;
+            osm_key?: string;
+          };
         }>;
       };
       let bestStreet = '';
       let bestHouse = '';
       let crossStreet = '';
+      let postcode = '';
       for (const feat of data.features || []) {
         const p = feat.properties || {};
+        if (!postcode && p.postcode) postcode = p.postcode.trim();
         const st = (p.street || (p.osm_key === 'highway' ? p.name : '') || '').trim();
         const hn = (p.housenumber || '').trim();
         if (st && hn) {
           if (!normBase || normalizeRoad(st) === normBase) {
-            return {street: st, house: hn, cross: ''};
-          }
-          if (!bestHouse) {
+            bestStreet = st;
+            bestHouse = hn;
+            if (postcode) break;
+          } else if (!bestHouse) {
             bestStreet = st;
             bestHouse = hn;
           }
@@ -262,7 +339,7 @@ async function enrichColombianStreetNomenclature(
           bestStreet = st;
         }
       }
-      return {street: bestStreet, house: bestHouse, cross: crossStreet};
+      return {street: bestStreet, house: bestHouse, cross: crossStreet, postcode};
     } catch {
       return null;
     } finally {
@@ -270,9 +347,14 @@ async function enrichColombianStreetNomenclature(
     }
   })();
 
-  // 2) Try Overpass nearby highways + addr:housenumber within 65m to catch exact cross-street or house number
-  const overpassPromise = (async (): Promise<{house: string; cross: string} | null> => {
-    const query = `[out:json][timeout:3];(nwr(around:45,${lat},${lng})["addr:housenumber"];way(around:70,${lat},${lng})["highway"]["name"];);out tags 15;`;
+  // 2) Try Overpass nearby highways + addr:housenumber + addr:postcode within 70m
+  const overpassPromise = (async (): Promise<{
+    house: string;
+    cross: string;
+    postcode: string;
+  } | null> => {
+    if (streetComplete && !needPostal) return null;
+    const query = `[out:json][timeout:3];(nwr(around:50,${lat},${lng})["addr:housenumber"];nwr(around:120,${lat},${lng})["addr:postcode"];way(around:70,${lat},${lng})["highway"]["name"];);out tags 18;`;
     const ctrl = new AbortController();
     const t = window.setTimeout(() => ctrl.abort(), 2800);
     try {
@@ -288,8 +370,12 @@ async function enrichColombianStreetNomenclature(
       };
       let house = '';
       let cross = '';
+      let postcode = '';
       for (const el of data.elements || []) {
         const tags = el.tags || {};
+        if (!postcode && tags['addr:postcode']) {
+          postcode = tags['addr:postcode'].trim();
+        }
         if (!house && tags['addr:housenumber']) {
           const elStreet = tags['addr:street'] || '';
           if (!elStreet || !normBase || normalizeRoad(elStreet) === normBase) {
@@ -310,7 +396,7 @@ async function enrichColombianStreetNomenclature(
           cross = hwName;
         }
       }
-      return {house, cross};
+      return {house, cross, postcode};
     } catch {
       return null;
     } finally {
@@ -322,17 +408,20 @@ async function enrichColombianStreetNomenclature(
   const ph = photonRes.status === 'fulfilled' ? photonRes.value : null;
   const ov = overpassRes.status === 'fulfilled' ? overpassRes.value : null;
 
+  const postalCode = (ph?.postcode || ov?.postcode || '').trim();
+  if (streetComplete) return {street: cleanRoad, postalCode};
+
   const resolvedRoad = cleanRoad || ph?.street || '';
   const houseNum = (ph?.house || ov?.house || '').replace(/^#\s*/, '').trim();
   const crossRoad = (ov?.cross || ph?.cross || '').trim();
 
   if (resolvedRoad && houseNum) {
-    return `${resolvedRoad} #${houseNum}`;
+    return {street: `${resolvedRoad} #${houseNum}`, postalCode};
   }
   if (resolvedRoad && crossRoad) {
-    return `${resolvedRoad} con ${crossRoad}`;
+    return {street: `${resolvedRoad} con ${crossRoad}`, postalCode};
   }
-  return resolvedRoad;
+  return {street: resolvedRoad, postalCode};
 }
 
 async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
@@ -365,11 +454,13 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
     const road = addr.road || addr.pedestrian || addr.footway || addr.path || '';
     const house = (addr.house_number || '').replace(/^#\s*/, '').trim();
     let streetPart = road ? (house ? `${road} #${house}` : road) : '';
+    let postalCode = (addr.postcode || '').trim();
 
-    // Enrich bare streets like "Carrera 4W" with exact house number or perpendicular cross-street
-    if (!hasCompleteStreetNumber(streetPart)) {
-      const enriched = await enrichColombianStreetNomenclature(lat, lng, streetPart);
-      if (enriched) streetPart = enriched;
+    // Enrich bare streets like "Carrera 4W" and missing postal codes in parallel
+    if (!hasCompleteStreetNumber(streetPart) || !postalCode) {
+      const enriched = await enrichColombianStreetNomenclature(lat, lng, streetPart, !postalCode);
+      if (enriched.street) streetPart = enriched.street;
+      if (!postalCode && enriched.postalCode) postalCode = enriched.postalCode;
     }
 
     const neighbourhood = addr.neighbourhood || addr.suburb || addr.quarter || addr.residential || '';
@@ -384,7 +475,7 @@ async function reverseGeocodeViaNominatim(lat: number, lng: number): Promise<{
       '';
     const state = addr.state && addr.state.toLowerCase() !== city.toLowerCase() ? addr.state : '';
     const country = addr.country || '';
-    const postalCode = addr.postcode || '';
+    postalCode = resolvePostalCodeFallback(postalCode, city);
 
     const premiseCandidate =
       (data.name || '').trim() ||
@@ -490,7 +581,7 @@ async function reverseGeocodeViaBigDataCloud(lat: number, lng: number): Promise<
       city,
       state,
       country,
-      postalCode: data.postcode || '',
+      postalCode: resolvePostalCodeFallback(data.postcode || '', city),
       plusCode: encodePlusCode(lat, lng),
       premiseName: locality || '',
     };
@@ -549,31 +640,36 @@ export async function reverseGeocodeServer(
       } else if (data.formattedAddress && !isRawCoordinateString(data.formattedAddress)) {
         let streetAddress = (data.streetAddress || '').trim();
         let formattedAddress = data.formattedAddress;
-        // If Google returned a bare road (e.g. "Carrera 4W" without # or cross-street), try quick enrichment
-        if (!hasCompleteStreetNumber(streetAddress || formattedAddress.split(',')[0] || '')) {
+        let postalCode = (data.postalCode || '').trim();
+        const city = data.city || '';
+        // If Google returned a bare road (e.g. "Carrera 4W") or omitted postalCode, enrich in parallel
+        if (!hasCompleteStreetNumber(streetAddress || formattedAddress.split(',')[0] || '') || !postalCode) {
           const baseStreet = streetAddress || formattedAddress.split(',')[0]?.trim() || '';
-          const enriched = await enrichColombianStreetNomenclature(lat, lng, baseStreet);
-          if (enriched && enriched !== baseStreet) {
-            streetAddress = enriched;
+          const enriched = await enrichColombianStreetNomenclature(lat, lng, baseStreet, !postalCode);
+          if (enriched.street && enriched.street !== baseStreet) {
+            streetAddress = enriched.street;
             const segs = formattedAddress
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean);
             if (segs.length > 0 && segs[0].toLowerCase() === baseStreet.toLowerCase()) {
-              segs[0] = enriched;
+              segs[0] = enriched.street;
               formattedAddress = segs.join(', ');
             } else {
-              formattedAddress = `${enriched}, ${formattedAddress}`;
+              formattedAddress = `${enriched.street}, ${formattedAddress}`;
             }
+          }
+          if (!postalCode && enriched.postalCode) {
+            postalCode = enriched.postalCode;
           }
         }
         return {
           formattedAddress,
           streetAddress,
-          city: data.city || '',
+          city,
           state: data.state || '',
           country: data.country || '',
-          postalCode: data.postalCode || '',
+          postalCode: resolvePostalCodeFallback(postalCode, city),
           plusCode: data.plusCode || plusCodeLocal,
           premiseName: data.premiseName || '',
         };
@@ -601,7 +697,7 @@ const OVERPASS_MIRRORS = [
 ];
 
 function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: boolean} {
-  const isBrand = /juan valdez|popsy|kokoriko/i.test(name);
+  const isBrand = /juan valdez|popsy|cookie\s*jaar|kokoriko/i.test(name);
   const isMall =
     /mall|department_store|shopping/i.test(typeHint) ||
     /centro comercial|c\.?\s*c\.?\s+|mall|plaza comercial|unicentro|andino|alamedas|buenavista|viva\s+|gran estación|titán|salitre|santafé|multiplaza|parque la colina|fontanar/i.test(
@@ -611,12 +707,12 @@ function classifyPlace(name: string, typeHint = ''): {isBrand: boolean; isMall: 
 }
 
 /**
- * Normalizes any standalone Kokoriko POI into the combined "Popsy + Kokoriko" business unit.
+ * Normalizes any standalone Cookie Jaar POI into the combined "Popsy + Cookie Jaar" business unit.
  */
 function normalizeBusinessUnitPlaceName(rawName: string): string {
   const clean = rawName.trim();
-  if (/kokoriko/i.test(clean) && !/popsy/i.test(clean)) {
-    return clean.replace(/kokoriko/i, 'Popsy + Kokoriko');
+  if (/cookie\s*jaar/i.test(clean) && !/popsy/i.test(clean)) {
+    return clean.replace(/cookie\s*jaar/i, 'Popsy + Cookie Jaar');
   }
   return clean;
 }
@@ -627,7 +723,7 @@ async function fetchNearbyPdvViaOverpass(
   lat: number,
   lng: number,
 ): Promise<RankedNearbyPlace[]> {
-  const query = `[out:json][timeout:4];(nwr(around:180,${lat},${lng})["name"]["shop"];nwr(around:180,${lat},${lng})["name"]["amenity"];nwr(around:180,${lat},${lng})["name"]["office"];nwr(around:180,${lat},${lng})["name"]["building"];nwr(around:180,${lat},${lng})["name"]["leisure"];nwr(around:180,${lat},${lng})["name"]["tourism"];nwr(around:180,${lat},${lng})["name"]["healthcare"];);out center 25;`;
+  const query = `[out:json][timeout:4];(nwr(around:220,${lat},${lng})["name"]["shop"];nwr(around:220,${lat},${lng})["name"]["amenity"];nwr(around:220,${lat},${lng})["amenity"="fuel"];nwr(around:220,${lat},${lng})["brand"];nwr(around:220,${lat},${lng})["name"]["office"];nwr(around:220,${lat},${lng})["name"]["building"];nwr(around:220,${lat},${lng})["name"]["leisure"];nwr(around:220,${lat},${lng})["name"]["tourism"];nwr(around:220,${lat},${lng})["name"]["healthcare"];);out center 30;`;
 
   for (const endpoint of OVERPASS_MIRRORS.slice(0, 2)) {
     const controller = new AbortController();
@@ -654,8 +750,12 @@ async function fetchNearbyPdvViaOverpass(
       const ranked: RankedNearbyPlace[] = [];
       for (const el of elements) {
         const tags = el.tags || {};
-        const name = (tags.name || '').trim();
+        let name = (tags.name || tags.brand || '').trim();
         if (!name || name.length < 2) continue;
+
+        if (tags.amenity === 'fuel' && /^esso\b/i.test(name) && !/bomba|eds|estaci[oó]n/i.test(name)) {
+          name = `Bomba de ${name}`;
+        }
 
         const eLat = el.lat ?? el.center?.lat ?? lat;
         const eLng = el.lon ?? el.center?.lon ?? lng;
@@ -665,6 +765,7 @@ async function fetchNearbyPdvViaOverpass(
 
         const subtitle =
           tags['addr:street'] ||
+          (tags.amenity === 'fuel' ? 'Estación de servicio' : '') ||
           tags.shop ||
           tags.amenity ||
           tags.office ||
@@ -719,11 +820,14 @@ async function fetchNearbyPdvViaPhoton(
     const ranked: RankedNearbyPlace[] = [];
     for (const feat of data.features || []) {
       const p = feat.properties || {};
-      const name = (p.name || '').trim();
+      let name = (p.name || '').trim();
       if (!name || name.length < 2) continue;
       // Skip plain highway/street names unless they are named landmarks/places
       if (p.osm_key === 'highway' && !/estación|portal|terminal|parque|plaza/i.test(name)) {
         continue;
+      }
+      if (p.osm_value === 'fuel' && /^esso\b/i.test(name) && !/bomba|eds|estaci[oó]n/i.test(name)) {
+        name = `Bomba de ${name}`;
       }
 
       const coords = feat.geometry?.coordinates;
@@ -756,8 +860,10 @@ async function fetchNearbyPdvViaArcGis(
     const url =
       `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates` +
       `?f=json&location=${encodeURIComponent(`${lng},${lat}`)}` +
-      `&category=${encodeURIComponent('POI,Shopping Center,Coffee Shop,Food,Shops and Service')}` +
-      `&maxLocations=20&outFields=PlaceName,Place_addr,Type`;
+      `&category=${encodeURIComponent(
+        'POI,Shopping Center,Coffee Shop,Food,Gas Station,Fuel,Shops and Service,Grocery,Pharmacy',
+      )}` +
+      `&maxLocations=22&outFields=PlaceName,Place_addr,Type`;
     const res = await fetch(url, {
       headers: {Accept: 'application/json'},
       signal: controller.signal,
@@ -778,13 +884,16 @@ async function fetchNearbyPdvViaArcGis(
     const ranked: RankedNearbyPlace[] = [];
     for (const cand of data.candidates || []) {
       const attrs = cand.attributes || {};
-      const name = (attrs.PlaceName || cand.address || '').trim();
+      let name = (attrs.PlaceName || cand.address || '').trim();
       if (!name || name.length < 2) continue;
       const cLng = typeof cand.location?.x === 'number' ? cand.location.x : lng;
       const cLat = typeof cand.location?.y === 'number' ? cand.location.y : lat;
       const distanceM = Math.round(haversineDistanceMeters(lat, lng, cLat, cLng));
       if (distanceM > 500) continue;
       const typeHint = (attrs.Type || '').trim();
+      if (/gas|fuel|petrol/i.test(typeHint) && /^esso\b/i.test(name) && !/bomba|eds|estaci[oó]n/i.test(name)) {
+        name = `Bomba de ${name}`;
+      }
       const {isBrand, isMall} = classifyPlace(name, typeHint);
       const subtitle =
         (attrs.Place_addr || '').trim() ||
@@ -877,16 +986,16 @@ export async function fetchNearbyPdvServer(
   }
   const deduped = Array.from(bestByName.values());
 
-  // Priority ranking:
-  // 1) Target brands (Popsy, Juan Valdez, Cookie Jaar, Kokoriko) within 150 m (closest first)
-  // 2) Ultra-close places within 20 m (closest first)
-  // 3) Shopping malls within 250 m (closest first)
+  // Priority ranking focused on true physical closeness:
+  // 1) Target brands (Popsy, Juan Valdez, Popsy + Kokoriko) within 100 m
+  // 2) Truly closest business/landmark (e.g. Rappi, Bomba de Esso, store) within 55 m
+  // 3) Shopping malls within 180 m
   // 4) Remaining places strictly by distance in meters
   const tierOf = (p: RankedNearbyPlace): number => {
-    if (p.isBrand && p.distanceM <= 150) return 0;
-    if (p.distanceM <= 20) return 1;
-    if (p.isMall && p.distanceM <= 250) return 2;
-    if (p.isBrand) return 3;
+    if (p.isBrand && p.distanceM <= 100) return 0;
+    if (p.distanceM <= 55) return 1;
+    if (p.isMall && p.distanceM <= 180) return 2;
+    if (p.isBrand && p.distanceM <= 180) return 3;
     return 4;
   };
 
@@ -908,10 +1017,12 @@ export async function fetchNearbyPdvServer(
         distanceM,
       }),
     );
-    const brandMatch = nearbyPlaces.find((p) => p.isBrand && (p.distanceM ?? 999) <= 180);
-    const mallMatch = nearbyPlaces.find((p) => p.isMall && (p.distanceM ?? 999) <= 260);
+    const brandMatch = nearbyPlaces.find((p) => p.isBrand && (p.distanceM ?? 999) <= 100);
+    const ultraClose = nearbyPlaces.find((p) => (p.distanceM ?? 999) <= 55);
+    const mallMatch = nearbyPlaces.find((p) => p.isMall && (p.distanceM ?? 999) <= 180);
     const detectedMallName = mallMatch?.name || '';
-    const detectedPlaceName = brandMatch?.name || detectedMallName || nearbyPlaces[0]?.name || '';
+    const detectedPlaceName =
+      brandMatch?.name || ultraClose?.name || detectedMallName || nearbyPlaces[0]?.name || '';
 
     const result = {detectedPlaceName, detectedMallName, nearbyPlaces};
     nearbyPdvCache.set(key, result);
@@ -925,8 +1036,9 @@ export async function fetchNearbyPdvServer(
 
 /**
  * Matches and ranks registered Album PDVs (leader/admin stores) against live GPS,
- * city, and street address so the camera ALWAYS prioritizes and auto-selects the
- * closest registered Point of Sale.
+ * city, and street address. Sets `isNearbyMatch: true` ONLY when the store is genuinely
+ * nearby (<= 350 m by GPS OR strong address keyword match) so distant stores never
+ * override real local landmarks like Rappi or Bomba de Esso.
  */
 export function matchRegisteredPdvsToLocation(
   pdvs: AlbumPdvRecord[],
@@ -948,7 +1060,7 @@ export function matchRegisteredPdvsToLocation(
 
   const brandLabelFor = (marca: AlbumPdvRecord['marca']): string => {
     if (marca === 'JUAN_VALDEZ') return 'Juan Valdez';
-    if (marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR') return 'Popsy + Kokoriko';
+    if (marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR') return 'Popsy + Cookie Jaar';
     return 'Popsy';
   };
 
@@ -984,12 +1096,13 @@ export function matchRegisteredPdvsToLocation(
     if (normAddr) {
       const tokens = `${pdvName} ${pdvKeywords}`
         .split(/[\s,]+/)
-        .filter((t) => t.length >= 4 && !['popsy', 'juan', 'valdez', 'kokoriko', 'centro', 'comercial'].includes(t));
+        .filter((t) => t.length >= 4 && !['popsy', 'juan', 'valdez', 'cookie', 'jaar', 'kokoriko', 'centro', 'comercial'].includes(t));
       for (const tok of tokens) {
         if (normAddr.includes(tok)) textScore += 25;
       }
     }
 
+    const isNearbyMatch = (hasCoords && distanceM <= 350) || textScore >= 65;
     const brandLabel = brandLabelFor(pdv.marca);
     const subtitleParts = [brandLabel, pdv.ciudad, pdv.codigoPdv].filter(Boolean);
 
@@ -1003,6 +1116,7 @@ export function matchRegisteredPdvsToLocation(
         isMall: false,
         isBrand: true,
         isRegistered: true,
+        isNearbyMatch,
         brandLabel,
         distanceM: hasCoords ? distanceM : undefined,
       },
@@ -1024,8 +1138,9 @@ export function matchRegisteredPdvsToLocation(
 }
 
 /**
- * Formats an intuitive Point of Sale (PDV) name from GPS-detected store/mall + active template brand.
- * Example: Inside "Centro Comercial Unicentro" with Popsy template -> "Popsy Unicentro".
+ * Formats an intuitive Point of Sale / Landmark name from GPS-detected store/mall/business.
+ * Keeps real nearby places (e.g. "Rappi", "Bomba de Esso", "No aplica") intact instead of
+ * forcing an unrelated brand name when not inside a matching mall.
  */
 export function resolveSmartPdvName(
   templateId: TemplatePresetId,
@@ -1033,6 +1148,8 @@ export function resolveSmartPdvName(
   detectedMallName?: string,
 ): string {
   const cleanPlace = normalizeBusinessUnitPlaceName(detectedPlaceName || '');
+  if (cleanPlace && /^no aplica$/i.test(cleanPlace)) return 'No aplica';
+
   const rawMall = (detectedMallName || '').trim();
   const shortMall = rawMall
     .replace(/^centro comercial\s+/i, '')
@@ -1040,19 +1157,26 @@ export function resolveSmartPdvName(
     .replace(/^mall\s+/i, '')
     .trim();
 
+  // If a concrete non-mall business/landmark was detected right next to the user (e.g. Rappi, Bomba de Esso), preserve it!
+  const isPlaceDifferentFromMall =
+    Boolean(cleanPlace) && (!rawMall || cleanPlace.toLowerCase() !== rawMall.toLowerCase());
+
   if (templateId === 'juan_valdez') {
     if (/juan valdez/i.test(cleanPlace)) return cleanPlace;
+    if (isPlaceDifferentFromMall) return cleanPlace;
     if (shortMall) return `Juan Valdez ${shortMall}`;
     return cleanPlace;
   }
   if (templateId === 'popsy') {
     if (/popsy/i.test(cleanPlace)) return cleanPlace;
+    if (isPlaceDifferentFromMall) return cleanPlace;
     if (shortMall) return `Popsy ${shortMall}`;
     return cleanPlace;
   }
   if (templateId === 'popsy_cookie_jaar') {
-    if (/popsy\s*\+\s*kokoriko/i.test(cleanPlace)) return cleanPlace;
-    if (shortMall) return `Popsy + Kokoriko ${shortMall}`;
+    if (/popsy\s*\+\s*cookie\s*jaar/i.test(cleanPlace)) return cleanPlace;
+    if (isPlaceDifferentFromMall) return cleanPlace;
+    if (shortMall) return `Popsy + Cookie Jaar ${shortMall}`;
     return cleanPlace;
   }
   return cleanPlace || rawMall;
@@ -1186,7 +1310,7 @@ export function formatSpanishDateParts(date: Date, format24h = true): {
 } {
   const pad = (n: number) => String(n).padStart(2, '0');
   const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
   const hours = date.getHours();
   const minutes = date.getMinutes();

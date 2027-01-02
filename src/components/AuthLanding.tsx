@@ -18,16 +18,16 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
   pendingJoinCode,
 }) => {
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex flex-col">
-      {/* Clean 3-zone Top Bar */}
-      <header className="w-full border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#F2F2F7] flex flex-col">
+      {/* Clean Apple iOS Frosted Top Bar */}
+      <header className="w-full ios-glass-light sticky top-0 z-20">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <div className="flex items-center gap-2.5 shrink-0">
             <img
               src="/pwa-192x192.png?v=3"
               alt="Logo GeoCam"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-xl object-cover shadow-xs border border-slate-200 bg-[#C2185B]"
+              className="w-9 h-9 rounded-[11px] object-cover shadow-xs border border-black/10 bg-[#C2185B]"
             />
             <span className="text-xl font-extrabold tracking-tight text-slate-900 font-display whitespace-nowrap">
               GeoCam
@@ -112,9 +112,9 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
 
           {/* Right: Official Google Sign-In Card */}
           <div className="lg:col-span-5 flex items-center">
-            <div className="w-full rounded-2xl bg-white border border-slate-200 p-7 sm:p-8 shadow-xs">
+            <div className="w-full ios-grouped-card rounded-[24px] p-7 sm:p-8 shadow-sm">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl gc-icon-tile-solid flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-[13px] gc-icon-tile-solid flex items-center justify-center shrink-0">
                   <Cloud className="w-5 h-5" />
                 </div>
                 <div>
@@ -182,7 +182,7 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({
                 <button
                   type="button"
                   onClick={onContinueLocal}
-                  className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-full ios-bar-btn-light text-slate-800 text-xs font-semibold cursor-pointer"
                 >
                   Usar en Modo Local (Sin iniciar sesión)
                 </button>

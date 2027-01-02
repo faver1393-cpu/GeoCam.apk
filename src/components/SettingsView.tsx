@@ -52,6 +52,7 @@ import {
   type UiThemePreset,
 } from '../lib/uiTheme';
 import {AndroidSafeInput} from './AndroidSafeInput';
+import {IosSelect, IosSwitch} from './IosSelect';
 
 interface SettingsViewProps {
   settings: CameraSettings;
@@ -194,11 +195,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7] p-4 sm:p-6">
       <div className="max-w-2xl mx-auto space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Configuración</h1>
+            <h1 className="text-[26px] font-bold text-slate-900 tracking-tight">Configuración</h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Todas las funciones desbloqueadas · 100 % libre de publicidad.
             </p>
@@ -208,7 +209,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Local Mode Banner (optional Google Sign-In later) */}
         {isLocalMode && (
-          <div className="gc-surface-soft rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="gc-surface-soft rounded-[20px] border p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-bold text-slate-900">Modo Local activo</p>
               <p className="text-xs text-slate-600 mt-0.5">
@@ -219,7 +220,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={onSignInGoogle}
-                className="px-4 py-2 rounded-xl gc-btn-primary text-xs font-bold shadow-xs cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-full gc-btn-primary text-xs font-semibold cursor-pointer shrink-0"
               >
                 Iniciar sesión con Google
               </button>
@@ -228,7 +229,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
 
         {/* Perfil de Uso: Gerente / Administrador vs Líder de Punto */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="ios-grouped-card p-4 space-y-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">Perfil de uso de la aplicación</h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -286,12 +287,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Group 0: Mi Tarjeta de Visita Corporativa (Teléfono y Correo Corporativo para plantillas de marca) */}
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div className="ios-grouped-card overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-black/[0.06] flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Mi Tarjeta de Visita Corporativa</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Se muestra automáticamente en la barra blanca inferior de Juan Valdez, Popsy y Popsy + Kokoriko.
+                Se muestra automáticamente en la barra blanca inferior de Juan Valdez, Popsy y Popsy + Cookie Jaar.
               </p>
             </div>
             <button
@@ -383,7 +384,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Group 1: Almacenamiento, Google Drive & Nombres de archivo (Screenshot 2) */}
-        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+        <div className="ios-grouped-card divide-y divide-black/[0.06] overflow-hidden">
           <div className="p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-9 h-9 rounded-xl gc-icon-tile flex items-center justify-center shrink-0">
@@ -456,7 +457,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <label className="p-4 flex items-center justify-between gap-3 cursor-pointer">
+          <div className="p-4 flex items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">
                 Guardar automáticamente la foto original
@@ -465,17 +466,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Guardar dos fotos: una con sello y otra original sin marca de agua.
               </p>
             </div>
-            <input
-              type="checkbox"
+            <IosSwitch
+              ariaLabel="Guardar automáticamente la foto original"
               checked={settings.autoSaveOriginal}
-              onChange={(e) => onUpdateSettings({autoSaveOriginal: e.target.checked})}
-              className="w-5 h-5 gc-check cursor-pointer"
+              onChange={(checked) => onUpdateSettings({autoSaveOriginal: checked})}
             />
-          </label>
+          </div>
         </div>
 
         {/* Group 2: Apariencia (Color Botonera) + Cámara y Óptica */}
-        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+        <div className="ios-grouped-card divide-y divide-black/[0.06]">
           <div className="p-4 space-y-3">
             <div>
               <p className="text-sm font-bold text-slate-900">
@@ -580,121 +580,125 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Recomendado para este dispositivo: 1440×1920 (~0.85 MB)
               </p>
             </div>
-            <select
+            <IosSelect
+              variant="compact"
+              menuAlign="right"
+              menuTitle="Resolución de captura"
               value={settings.resolution}
-              onChange={(e) =>
-                onUpdateSettings({resolution: e.target.value as PhotoResolutionOption})
+              onChange={(val) =>
+                onUpdateSettings({resolution: val as PhotoResolutionOption})
               }
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white gc-focus"
-            >
-              <option value="high">Alta (1920px)</option>
-              <option value="recommended">Recomendada (1440px)</option>
-              <option value="compact">Compacta (1080px)</option>
-            </select>
+              options={[
+                {value: 'high', label: 'Alta (1920px)'},
+                {value: 'recommended', label: 'Recomendada (1440px)'},
+                {value: 'compact', label: 'Compacta (1080px)'},
+              ]}
+            />
           </div>
 
-          <label className="p-4 flex items-center justify-between gap-3 cursor-pointer">
+          <div className="p-4 flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-slate-900">Reflejar cámara frontal</span>
-            <input
-              type="checkbox"
+            <IosSwitch
+              ariaLabel="Reflejar cámara frontal"
               checked={settings.mirrorFrontCamera}
-              onChange={(e) => onUpdateSettings({mirrorFrontCamera: e.target.checked})}
-              className="w-5 h-5 gc-check cursor-pointer"
+              onChange={(checked) => onUpdateSettings({mirrorFrontCamera: checked})}
             />
-          </label>
+          </div>
 
-          <label className="p-4 flex items-center justify-between gap-3 cursor-pointer">
+          <div className="p-4 flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-slate-900">Cuadrículas</span>
-            <input
-              type="checkbox"
+            <IosSwitch
+              ariaLabel="Cuadrículas"
               checked={settings.showGrid}
-              onChange={(e) => onUpdateSettings({showGrid: e.target.checked})}
-              className="w-5 h-5 gc-check cursor-pointer"
+              onChange={(checked) => onUpdateSettings({showGrid: checked})}
             />
-          </label>
+          </div>
 
-          <label className="p-4 flex items-center justify-between gap-3 cursor-pointer">
+          <div className="p-4 flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-slate-900">Sonido del obturador</span>
-            <input
-              type="checkbox"
+            <IosSwitch
+              ariaLabel="Sonido del obturador"
               checked={settings.shutterSound}
-              onChange={(e) => onUpdateSettings({shutterSound: e.target.checked})}
-              className="w-5 h-5 gc-check cursor-pointer"
+              onChange={(checked) => onUpdateSettings({shutterSound: checked})}
             />
-          </label>
+          </div>
 
           <div className="p-4 flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-slate-900">Orientación de Plantilla</span>
-            <select
+            <IosSelect
+              variant="compact"
+              menuAlign="right"
+              menuTitle="Orientación"
               value={settings.templateOrientation}
-              onChange={(e) =>
-                onUpdateSettings({templateOrientation: e.target.value as TemplateOrientation})
+              onChange={(val) =>
+                onUpdateSettings({templateOrientation: val as TemplateOrientation})
               }
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white gc-focus"
-            >
-              <option value="auto">Automático</option>
-              <option value="portrait">Vertical</option>
-              <option value="landscape">Horizontal</option>
-            </select>
+              options={[
+                {value: 'auto', label: 'Automático'},
+                {value: 'portrait', label: 'Vertical'},
+                {value: 'landscape', label: 'Horizontal'},
+              ]}
+            />
           </div>
 
           <div className="p-4 space-y-2.5">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-slate-900">Sello Oficial</p>
                 <p className="text-xs text-slate-500">
                   Marca institucional en la esquina inferior derecha de la foto.
                 </p>
               </div>
-              <input
-                type="checkbox"
+              <IosSwitch
+                ariaLabel="Sello Oficial"
                 checked={settings.showOfficialStamp}
-                onChange={(e) => onUpdateSettings({showOfficialStamp: e.target.checked})}
-                className="w-5 h-5 gc-check cursor-pointer"
+                onChange={(checked) => onUpdateSettings({showOfficialStamp: checked})}
               />
-            </label>
+            </div>
             {settings.showOfficialStamp && (
               <AndroidSafeInput
                 type="text"
                 value={settings.officialStampText}
                 onValueChange={(val) => onUpdateSettings({officialStampText: val})}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs gc-focus"
+                className="w-full rounded-[13px] border border-black/[0.1] px-3.5 py-2 text-xs gc-focus"
                 placeholder="Texto del sello oficial..."
               />
             )}
           </div>
 
-          <label className="p-4 flex items-center justify-between gap-3 cursor-pointer">
+          <div className="p-4 flex items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">Código de Foto (Lateral)</p>
               <p className="text-xs text-slate-500">
                 Rota el código de 14 caracteres en el borde derecho de la evidencia.
               </p>
             </div>
-            <input
-              type="checkbox"
+            <IosSwitch
+              ariaLabel="Código de Foto Lateral"
               checked={settings.photoCodeLateral}
-              onChange={(e) => onUpdateSettings({photoCodeLateral: e.target.checked})}
-              className="w-5 h-5 gc-check cursor-pointer"
+              onChange={(checked) => onUpdateSettings({photoCodeLateral: checked})}
             />
-          </label>
+          </div>
         </div>
 
         {/* Group 3: Idioma, Plantilla de Empresa y Compilar APK Android Studio */}
-        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+        <div className="ios-grouped-card divide-y divide-black/[0.06]">
           <div className="p-4 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2.5 text-sm font-semibold text-slate-900">
               <Globe className="w-4 h-4 text-slate-500" />
               <span>Idioma</span>
             </span>
-            <select
+            <IosSelect
+              variant="compact"
+              menuAlign="right"
+              menuTitle="Idioma de la aplicación"
               value={settings.language}
-              onChange={(e) => onUpdateSettings({language: e.target.value as 'es' | 'en'})}
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold bg-white"
-            >
-              <option value="es">Español</option>
-              <option value="en">English</option>
-            </select>
+              onChange={(val) => onUpdateSettings({language: val as 'es' | 'en'})}
+              options={[
+                {value: 'es', label: 'Español'},
+                {value: 'en', label: 'English'},
+              ]}
+            />
           </div>
 
           <button

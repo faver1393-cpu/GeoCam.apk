@@ -3,16 +3,21 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --ios-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --ios-bg-grouped: #F2F2F7;
+    --ios-separator: rgba(60, 60, 67, 0.13);
+    --ios-separator-dark: rgba(255, 255, 255, 0.13);
     --gc-primary: #00897B;
     --gc-primary-deep: #005B4F;
     --gc-secondary: #26A69A;
     --gc-glow: rgba(0, 137, 123, 0.38);
     --gc-active-bg: linear-gradient(135deg, #10A393 0%, #00695C 100%);
-    --gc-soft-bg: rgba(0, 137, 123, 0.14);
-    --gc-soft-border: rgba(38, 166, 154, 0.42);
+    --gc-soft-bg: rgba(0, 137, 123, 0.13);
+    --gc-soft-border: rgba(38, 166, 154, 0.34);
     --gc-text-on-dark: #80CBC4;
     --gc-text-on-light: #00695C;
     --gc-surface-tint: #F0F9F7;
@@ -32,15 +37,46 @@
     margin: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   button, input, select, textarea {
     font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
   }
 
+  /* Global Apple iOS Tactile Button Feel */
   button {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.014em;
+    transition:
+      transform 160ms var(--ios-ease),
+      background-color 170ms var(--ios-ease),
+      border-color 170ms var(--ios-ease),
+      color 150ms var(--ios-ease),
+      box-shadow 180ms var(--ios-ease),
+      opacity 150ms ease,
+      filter 160ms ease;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.968);
+  }
+
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--gc-soft-bg);
+  }
+
+  /* Refined Apple iOS style for any fallback native select */
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: 13px;
+    transition: border-color 160ms var(--ios-ease), box-shadow 160ms var(--ios-ease), background-color 160ms var(--ios-ease);
   }
 
   .safe-area-shell {
@@ -60,7 +96,7 @@
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
@@ -70,27 +106,274 @@
   }
 }
 
-/* Unified GeoCam Color Identity Utilities (synced dynamically with settings.uiTheme) */
+/* ============================================================================
+   APPLE iOS DESIGN SYSTEM — BUTTONS, FROSTED GLASS, MENUS & SEGMENTED CONTROLS
+   ============================================================================ */
+
+/* Primary Apple iOS Filled Button (synced dynamically with settings.uiTheme) */
 .gc-btn-primary {
   background: var(--gc-active-bg);
   color: #ffffff;
-  transition: filter 150ms ease, transform 120ms ease, opacity 150ms ease;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px -3px var(--gc-glow),
+    0 1px 2px rgba(0, 0, 0, 0.12);
+  transition:
+    filter 160ms var(--ios-ease),
+    transform 150ms var(--ios-ease),
+    box-shadow 180ms var(--ios-ease),
+    opacity 150ms ease;
 }
 .gc-btn-primary:hover:not(:disabled) {
   filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 6px 18px -3px var(--gc-glow),
+    0 1px 3px rgba(0, 0, 0, 0.14);
 }
 .gc-btn-primary:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.965);
+  filter: brightness(0.95);
 }
 
+/* Apple iOS Tinted Button */
 .gc-btn-soft {
   background-color: var(--gc-soft-bg);
   color: var(--gc-text-on-light);
-  border: 1px solid var(--gc-soft-border);
-  transition: filter 150ms ease, transform 120ms ease;
+  border: 1px solid color-mix(in srgb, var(--gc-primary) 18%, transparent);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.55);
+  transition:
+    background-color 160ms var(--ios-ease),
+    filter 160ms var(--ios-ease),
+    transform 150ms var(--ios-ease);
 }
 .gc-btn-soft:hover:not(:disabled) {
-  filter: brightness(0.97);
+  filter: brightness(0.96);
+}
+.gc-btn-soft:active:not(:disabled) {
+  transform: scale(0.968);
+}
+
+/* Apple iOS Frosted Glass Surfaces (Camera, Control Center, Top Bars) */
+.ios-glass-dark {
+  background: rgba(28, 28, 32, 0.64);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+}
+.ios-glass-dark:hover:not(:disabled) {
+  background: rgba(44, 44, 48, 0.72);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.ios-glass-light {
+  background: rgba(248, 248, 251, 0.84);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-bottom: 1px solid rgba(60, 60, 67, 0.1);
+}
+
+.ios-bar-btn-light {
+  background: rgba(118, 118, 128, 0.11);
+  color: #0F172A;
+  border: 0.5px solid rgba(60, 60, 67, 0.08);
+  border-radius: 9999px;
+}
+.ios-bar-btn-light:hover:not(:disabled) {
+  background: rgba(118, 118, 128, 0.18);
+}
+
+/* Apple iOS UISegmentedControl */
+.ios-segmented-light {
+  background: rgba(118, 118, 128, 0.12);
+  border-radius: 13px;
+  padding: 3px;
+}
+.ios-segmented-thumb-light {
+  background: #ffffff;
+  color: #0F172A;
+  border-radius: 10px;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.1),
+    0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.ios-segmented-dark {
+  background: rgba(28, 28, 32, 0.72);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+  padding: 4px;
+}
+
+/* Apple iOS Inset Grouped List Surface */
+.ios-grouped-bg {
+  background-color: var(--ios-bg-grouped);
+}
+.ios-grouped-card {
+  background-color: #ffffff;
+  border-radius: 18px;
+  border: 0.5px solid rgba(60, 60, 67, 0.1);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* Apple iOS Floating UIMenu Popover */
+@keyframes iosMenuPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes iosSheetSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ios-menu-surface {
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 0.5px solid rgba(60, 60, 67, 0.14);
+  border-radius: 18px;
+  box-shadow:
+    0 20px 50px -10px rgba(15, 23, 42, 0.22),
+    0 4px 14px rgba(15, 23, 42, 0.08),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+  animation: iosMenuPop 190ms var(--ios-spring) both;
+}
+
+.ios-menu-surface-dark {
+  background: rgba(34, 34, 38, 0.92);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  box-shadow:
+    0 24px 56px -10px rgba(0, 0, 0, 0.58),
+    0 4px 16px rgba(0, 0, 0, 0.34),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+  animation: iosMenuPop 190ms var(--ios-spring) both;
+}
+
+.ios-sheet-surface {
+  animation: iosSheetSlideUp 220ms var(--ios-spring) both;
+}
+
+@keyframes iosDrawerSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ios-drawer-surface {
+  background: rgba(242, 242, 247, 0.96);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  box-shadow: 16px 0 48px rgba(0, 0, 0, 0.24);
+  animation: iosDrawerSlideIn 220ms var(--ios-spring) both;
+}
+
+.ios-sidebar {
+  background: rgba(246, 246, 249, 0.92);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border-right: 0.5px solid rgba(60, 60, 67, 0.12);
+}
+
+.ios-modal-backdrop {
+  background: rgba(15, 23, 42, 0.44);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+}
+
+.ios-modal-card {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border-radius: 24px;
+  border: 0.5px solid rgba(60, 60, 67, 0.13);
+  box-shadow:
+    0 24px 64px -12px rgba(15, 23, 42, 0.28),
+    0 4px 16px rgba(15, 23, 42, 0.08),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+  animation: iosMenuPop 210ms var(--ios-spring) both;
+}
+
+.ios-sheet-card {
+  background: rgba(248, 248, 251, 0.97);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border-top: 0.5px solid rgba(60, 60, 67, 0.14);
+  box-shadow: 0 -16px 48px rgba(15, 23, 42, 0.22);
+  animation: iosSheetSlideUp 240ms var(--ios-spring) both;
+}
+
+.ios-grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(60, 60, 67, 0.24);
+  margin: 0 auto;
+}
+
+.ios-input {
+  background: rgba(118, 118, 128, 0.1);
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: #0F172A;
+  transition: background-color 160ms var(--ios-ease), border-color 160ms var(--ios-ease), box-shadow 160ms var(--ios-ease);
+}
+.ios-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--gc-primary);
+  box-shadow: 0 0 0 3px var(--gc-soft-bg);
+}
+
+/* Apple iOS Native Switch */
+.ios-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 50px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 9999px;
+  transition: background-color 200ms var(--ios-ease);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ios-switch-knob {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.16),
+    0 1px 1px rgba(0, 0, 0, 0.12);
+  transition: transform 220ms var(--ios-spring);
 }
 
 .gc-surface-soft {
@@ -101,12 +384,15 @@
 .gc-icon-tile {
   background-color: var(--gc-soft-bg);
   color: var(--gc-primary);
-  border: 1px solid var(--gc-soft-border);
+  border: 0.5px solid color-mix(in srgb, var(--gc-primary) 22%, transparent);
 }
 
 .gc-icon-tile-solid {
   background: var(--gc-active-bg);
   color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 2px 6px -1px var(--gc-glow);
 }
 
 .gc-text-accent {
@@ -135,7 +421,7 @@
   accent-color: var(--gc-primary);
 }
 
-/* Official Google Sign-In Material Button Styling */
+/* Official Google Sign-In Material Button Styling (Apple-refined corners) */
 .gsi-material-button {
   -moz-user-select: none;
   -webkit-user-select: none;
@@ -143,25 +429,26 @@
   user-select: none;
   background-color: #ffffff;
   background-image: none;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border: 1px solid rgba(60, 60, 67, 0.16);
+  border-radius: 14px;
   box-sizing: border-box;
   color: #0f172a;
   cursor: pointer;
   font-family: var(--font-display);
   font-size: 14px;
   font-weight: 600;
-  height: 46px;
-  letter-spacing: 0.01em;
+  height: 48px;
+  letter-spacing: -0.01em;
   outline: none;
   overflow: hidden;
   padding: 0 18px;
   position: relative;
   text-align: center;
-  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 120ms ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  transition: background-color 180ms var(--ios-ease),
+    border-color 180ms var(--ios-ease),
+    box-shadow 180ms var(--ios-ease),
+    transform 140ms var(--ios-ease);
   vertical-align: middle;
   white-space: nowrap;
   display: inline-flex;
@@ -171,12 +458,12 @@
 
 .gsi-material-button:hover:not(:disabled) {
   background-color: #f8fafc;
-  border-color: #94a3b8;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  border-color: rgba(60, 60, 67, 0.28);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
 }
 
 .gsi-material-button:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.975);
 }
 
 .gsi-material-button:disabled {

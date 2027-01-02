@@ -13,6 +13,7 @@ import {
   formatSpanishDateParts,
   splitStructuredAddress,
 } from './telemetry';
+import {getCameraStyleCssFilter} from './cameraStyles';
 
 export interface RenderWatermarkInput {
   ctx: CanvasRenderingContext2D;
@@ -30,25 +31,16 @@ export interface RenderWatermarkInput {
   businessLogoImg?: HTMLImageElement | null;
 }
 
-export function getCanvasFilterCss(filter: CameraFilterOption): string {
-  switch (filter) {
-    case 'vivid':
-      return 'saturate(1.38) contrast(1.09) brightness(1.02)';
-    case 'warm':
-      return 'sepia(0.24) saturate(1.22) brightness(1.04) contrast(1.04)';
-    case 'cool':
-      return 'hue-rotate(-10deg) saturate(1.12) contrast(1.06) brightness(1.02)';
-    case 'sepia':
-      return 'sepia(0.88) contrast(1.08) brightness(0.98)';
-    case 'bw':
-      return 'grayscale(1) contrast(1.22) brightness(1.02)';
-    case 'contrast':
-      return 'contrast(1.28) saturate(1.06) brightness(1.02)';
-    case 'document':
-      return 'grayscale(1) contrast(1.48) brightness(1.08)';
-    default:
-      return 'none';
-  }
+export function getCanvasFilterCss(
+  filter: CameraFilterOption,
+  settings?: Pick<CameraSettings, 'monoFilter' | 'toneTint' | 'toneStrength'>,
+): string {
+  return getCameraStyleCssFilter(
+    filter,
+    settings?.monoFilter || 'none',
+    settings?.toneTint || 'sepia',
+    settings?.toneStrength || 'strong',
+  );
 }
 
 function drawRoundedRect(
@@ -736,6 +728,9 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       fitSingleLine(bottomStreet, Math.round(22 * unit), Math.round(15 * unit), false, '#F1F5F9');
     }
 
+    const unifiedBodySize = Math.round(22 * unit);
+    const unifiedBodyLineH = Math.round(29 * unit);
+
     const postalText = [
       telemetry.postalCode ? `CP: ${telemetry.postalCode}` : '',
       telemetry.plusCode ? `Plus: ${telemetry.plusCode}` : '',
@@ -746,80 +741,74 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
       template.showLocation && postalText
         ? {
             text: postalText,
-            size: Math.round(19 * unit),
-            lineH: Math.round(26 * unit),
-            mono: true,
-            color: 'rgba(241, 245, 249, 0.9)',
+            size: unifiedBodySize,
+            lineH: unifiedBodyLineH,
+            color: '#F1F5F9',
           }
         : null;
 
-    // Translucent frosted strip lines (Empresa + extra toggleable fields, WITHOUT weather)
-    const frostedLines: BrandLine[] = [];
+    // Clean unified text lines (Empresa + extra toggleable fields, no dark pill box)
+    const companyLines: BrandLine[] = [];
     if (template.showCompany && template.companyName) {
-      frostedLines.push({
+      companyLines.push({
         text: `Empresa: ${template.companyName}`,
-        size: Math.round(23 * unit),
-        lineH: Math.round(31 * unit),
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
         bold: true,
         color: '#FFFFFF',
       });
     }
     for (const f of secondaryFields) {
-      frostedLines.push({
+      companyLines.push({
         text: `${f.label}: ${f.value}`,
-        size: Math.round(20 * unit),
-        lineH: Math.round(28 * unit),
-        color: '#F8FAFC',
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
+        color: '#F1F5F9',
       });
     }
     if (template.showPersonName && (template.personName || authorName)) {
-      frostedLines.push({
+      companyLines.push({
         text: `Responsable: ${template.personName || authorName}`,
-        size: Math.round(19 * unit),
-        lineH: Math.round(26 * unit),
-        color: '#E2E8F0',
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
+        color: '#F1F5F9',
       });
     }
     if (template.showCoordinates) {
-      frostedLines.push({
+      companyLines.push({
         text: formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat),
-        size: Math.round(18 * unit),
-        lineH: Math.round(25 * unit),
-        mono: true,
-        color: '#E2E8F0',
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
+        color: '#F1F5F9',
       });
     }
     if (sensorPartsNoWeather.length > 0) {
-      frostedLines.push({
+      companyLines.push({
         text: sensorPartsNoWeather.join('  ·  '),
-        size: Math.round(18 * unit),
-        lineH: Math.round(25 * unit),
-        mono: true,
-        color: '#E2E8F0',
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
+        color: '#F1F5F9',
       });
     }
     if (template.showTags && template.tags.length > 0) {
-      frostedLines.push({
+      companyLines.push({
         text: `Etiquetas: ${template.tags.join(' · ')}`,
-        size: Math.round(18 * unit),
-        lineH: Math.round(25 * unit),
-        color: '#E2E8F0',
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
+        color: '#F1F5F9',
       });
     }
     if (template.showNote && template.noteText.trim()) {
-      frostedLines.push({
+      companyLines.push({
         text: `Nota: ${template.noteText.trim()}`,
-        size: Math.round(20 * unit),
-        lineH: Math.round(28 * unit),
+        size: unifiedBodySize,
+        lineH: unifiedBodyLineH,
         bold: true,
         color: '#FDE68A',
       });
     }
 
     const weatherText = telemetry.weather?.trim() || 'Clima GPS activo';
-    const weatherPillH = Math.round(34 * unit);
-    const frostedPadY = Math.round(9 * rawUnit);
-    const frostedPadX = Math.round(14 * rawUnit);
 
     const getSectionHeight = (key: WatermarkSectionKey): number => {
       switch (key) {
@@ -829,18 +818,16 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
           return template.showTime ? Math.round(80 * unit) : 0;
         case 'location':
           return locationLines.length > 0
-            ? locationLines.reduce((acc, r) => acc + r.lineH, 0) + Math.round(5 * unit)
+            ? locationLines.reduce((acc, r) => acc + r.lineH, 0) + Math.round(4 * unit)
             : 0;
         case 'postal':
           return postalLine ? postalLine.lineH + Math.round(4 * unit) : 0;
         case 'company':
-          return frostedLines.length > 0
-            ? frostedLines.reduce((acc, r) => acc + r.lineH, 0) +
-                frostedPadY * 2 +
-                Math.round(8 * unit)
+          return companyLines.length > 0
+            ? companyLines.reduce((acc, r) => acc + r.lineH, 0) + Math.round(4 * unit)
             : 0;
         case 'weather':
-          return template.showWeather ? weatherPillH + Math.round(6 * unit) : 0;
+          return template.showWeather ? unifiedBodyLineH + Math.round(4 * unit) : 0;
         default:
           return 0;
       }
@@ -950,76 +937,42 @@ export function drawWatermarkOverlay(input: RenderWatermarkInput): void {
           by += row.lineH;
         }
         ctx.restore();
-        by += Math.round(5 * unit);
+        by += Math.round(4 * unit);
       } else if (sectionKey === 'postal' && postalLine) {
         ctx.save();
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-        ctx.shadowBlur = Math.round(7 * rawUnit);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+        ctx.shadowBlur = Math.round(8 * rawUnit);
         ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
         ctx.fillStyle = postalLine.color;
-        ctx.font = `600 ${postalLine.size}px "JetBrains Mono", monospace`;
+        ctx.font = `500 ${postalLine.size}px "DM Sans", sans-serif`;
         const clipped = wrapTextLines(ctx, postalLine.text, colW, 1)[0] || '';
         ctx.fillText(clipped, brandBlockX, by + postalLine.lineH * 0.78);
         ctx.restore();
         by += getSectionHeight('postal');
-      } else if (sectionKey === 'company' && frostedLines.length > 0) {
-        let maxTextW = 0;
-        for (const row of frostedLines) {
-          ctx.font = row.mono
-            ? `600 ${row.size}px "JetBrains Mono", monospace`
-            : `${row.bold ? 700 : 500} ${row.size}px "DM Sans", sans-serif`;
-          maxTextW = Math.max(maxTextW, ctx.measureText(row.text).width);
-        }
-        const boxW = Math.min(colW, Math.max(Math.round(280 * rawUnit), maxTextW + frostedPadX * 2));
-        const boxH = frostedLines.reduce((acc, r) => acc + r.lineH, 0) + frostedPadY * 2;
-        const harmony = samplePhotoHarmony(ctx, brandBlockX, by, boxW, boxH, width, height);
-        const pillAlpha = isTransparent
-          ? Math.max(0.2, opacity * 0.36)
-          : Math.min(0.56, Math.max(0.3, opacity * 0.62));
-
+      } else if (sectionKey === 'company' && companyLines.length > 0) {
         ctx.save();
-        ctx.fillStyle = buildHarmonizedCardFill(harmony, false, pillAlpha, adaptiveSync);
-        drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 10 * rawUnit);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = Math.max(1, 1.2 * rawUnit);
-        drawRoundedRect(ctx, brandBlockX, by, boxW, boxH, 10 * rawUnit);
-        ctx.stroke();
-
-        let fy = by + frostedPadY;
-        for (const row of frostedLines) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+        ctx.shadowBlur = Math.round(8 * rawUnit);
+        ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
+        for (const row of companyLines) {
           ctx.fillStyle = row.color;
-          ctx.font = row.mono
-            ? `600 ${row.size}px "JetBrains Mono", monospace`
-            : `${row.bold ? 600 : 500} ${row.size}px "DM Sans", sans-serif`;
-          const clipped = wrapTextLines(ctx, row.text, boxW - frostedPadX * 2, 1)[0] || '';
-          ctx.fillText(clipped, brandBlockX + frostedPadX, fy + row.lineH * 0.75);
-          fy += row.lineH;
+          ctx.font = `${row.bold ? 600 : 500} ${row.size}px "DM Sans", sans-serif`;
+          const clipped = wrapTextLines(ctx, row.text, colW, 1)[0] || '';
+          ctx.fillText(clipped, brandBlockX, by + row.lineH * 0.78);
+          by += row.lineH;
         }
         ctx.restore();
-        by += boxH + Math.round(8 * unit);
+        by += Math.round(4 * unit);
       } else if (sectionKey === 'weather' && template.showWeather) {
         ctx.save();
-        const wFontSize = Math.round(19 * unit);
-        ctx.font = `600 ${wFontSize}px "JetBrains Mono", monospace`;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+        ctx.shadowBlur = Math.round(8 * rawUnit);
+        ctx.shadowOffsetY = Math.round(1.5 * rawUnit);
+        ctx.font = `500 ${unifiedBodySize}px "DM Sans", sans-serif`;
         const weatherLabel = `☀ ${weatherText}`;
-        const wPadX = Math.round(13 * rawUnit);
-        const wBoxW = Math.min(colW, ctx.measureText(weatherLabel).width + wPadX * 2);
-        const harmony = samplePhotoHarmony(ctx, brandBlockX, by, wBoxW, weatherPillH, width, height);
-        const wAlpha = isTransparent
-          ? Math.max(0.18, opacity * 0.32)
-          : Math.min(0.5, Math.max(0.28, opacity * 0.56));
-        ctx.fillStyle = buildHarmonizedCardFill(harmony, false, wAlpha, adaptiveSync);
-        drawRoundedRect(ctx, brandBlockX, by, wBoxW, weatherPillH, 8 * rawUnit);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = Math.max(1, 1.1 * rawUnit);
-        drawRoundedRect(ctx, brandBlockX, by, wBoxW, weatherPillH, 8 * rawUnit);
-        ctx.stroke();
-
-        ctx.fillStyle = '#F8FAFC';
-        const clippedW = wrapTextLines(ctx, weatherLabel, wBoxW - wPadX * 2, 1)[0] || '';
-        ctx.fillText(clippedW, brandBlockX + wPadX, by + Math.round(weatherPillH * 0.7));
+        ctx.fillStyle = '#F1F5F9';
+        const clippedW = wrapTextLines(ctx, weatherLabel, colW, 1)[0] || '';
+        ctx.fillText(clippedW, brandBlockX, by + unifiedBodyLineH * 0.78);
         ctx.restore();
         by += getSectionHeight('weather');
       }

@@ -20,6 +20,7 @@ import type {
 } from '../types/geocam';
 import {exportExcelWorkbook} from '../lib/exporters';
 import {formatSpanishDateParts} from '../lib/telemetry';
+import {IosSelect} from './IosSelect';
 
 interface AttendanceModeProps {
   logs: AttendanceLog[];
@@ -156,7 +157,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
   }, [members, logs]);
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7] p-4 sm:p-6">
       <div className="max-w-5xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -184,7 +185,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
         </div>
 
         {/* Live Punch Console Card */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-2xs">
+        <div className="ios-grouped-card p-5 space-y-4 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-slate-500">Estado de jornada hoy ({todayKey})</p>
@@ -248,7 +249,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
 
         {/* Today's Photo Timeline */}
         {myTodayLogs.length > 0 && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <div className="ios-grouped-card p-5 space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Tus fichajes de hoy</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {myTodayLogs.map((l) => (
@@ -288,7 +289,7 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
         )}
 
         {/* Timesheet Table (Admin sees all team + member filter; Regular user sees ONLY own immutable records) */}
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="ios-grouped-card overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -311,19 +312,21 @@ export const AttendanceMode: React.FC<AttendanceModeProps> = ({
             </div>
 
             {isTeamAdmin && memberFilterOptions.length > 0 && (
-              <select
-                aria-label="Filtrar marcaciones por integrante"
+              <IosSelect
+                variant="compact"
+                menuAlign="right"
+                ariaLabel="Filtrar marcaciones por integrante"
+                menuTitle="Filtrar marcaciones"
                 value={selectedMemberId}
-                onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 gc-focus"
-              >
-                <option value="all">Todos los integrantes</option>
-                {memberFilterOptions.map((m) => (
-                  <option key={m.uid} value={m.uid}>
-                    {m.name} {m.uid === currentUserId ? '(Tú)' : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setSelectedMemberId(val)}
+                options={[
+                  {value: 'all', label: 'Todos los integrantes'},
+                  ...memberFilterOptions.map((m) => ({
+                    value: m.uid,
+                    label: `${m.name}${m.uid === currentUserId ? ' (Tú)' : ''}`,
+                  })),
+                ]}
+              />
             )}
           </div>
 

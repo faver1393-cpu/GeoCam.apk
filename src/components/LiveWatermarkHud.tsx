@@ -389,11 +389,7 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
         ? {backgroundImage: `linear-gradient(180deg, ${primary}, ${brandSecondary})`}
         : {backgroundColor: primary};
 
-    const frostedAlpha = isTransparent
-      ? Math.max(0.18, opacity * 0.34)
-      : Math.min(0.56, Math.max(0.28, opacity * 0.62));
-
-    const hasFrostedInfo =
+    const hasCompanyInfo =
       (template.showCompany && Boolean(template.companyName)) ||
       remainingFields.length > 0 ||
       (template.showPersonName && Boolean(template.personName || authorName)) ||
@@ -402,6 +398,12 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
       template.showCompass ||
       (template.showTags && template.tags.length > 0) ||
       (template.showNote && Boolean(template.noteText));
+
+    const bodyLineClass = `${
+      compact || compactScale === 'xs'
+        ? 'text-[9.5px]'
+        : 'text-[11px] sm:text-[11.5px]'
+    } font-medium leading-snug text-white/92 truncate`;
 
     const heroTimeClass =
       compact || compactScale === 'xs'
@@ -482,11 +484,7 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
                 </p>
               )}
               <p
-                className={`${
-                  compact || compactScale === 'xs'
-                    ? 'text-[9.5px]'
-                    : 'text-[11px] sm:text-[11.5px]'
-                } font-medium leading-snug text-white/92 truncate`}
+                className={bodyLineClass}
                 title={streetLine || telemetry.address}
               >
                 {streetLine || telemetry.address || 'Obteniendo dirección GPS...'}
@@ -497,50 +495,46 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
         case 'postal':
           if (!template.showLocation || !postalText) return null;
           return (
-            <p key="postal" className="text-[10px] font-mono-tabular text-white/88 truncate">
+            <p key="postal" className={bodyLineClass}>
               {postalText}
             </p>
           );
 
         case 'company':
-          if (!hasFrostedInfo) return null;
+          if (!hasCompanyInfo) return null;
           return (
-            <div
-              key="company"
-              style={{
-                backgroundColor: `rgba(15, 23, 42, ${frostedAlpha.toFixed(2)})`,
-              }}
-              className="rounded-lg px-2.5 py-1 backdrop-blur-xs border border-white/15 space-y-0.5 max-w-fit"
-            >
+            <div key="company" className="space-y-0.5">
               {template.showCompany && template.companyName && (
-                <p className="text-[10.5px] font-semibold text-white truncate">
-                  <span className="text-white/80 font-medium">Empresa: </span>
-                  {template.companyName}
+                <p className={bodyLineClass}>
+                  <span>Empresa: </span>
+                  <span className="font-semibold text-white">{template.companyName}</span>
                 </p>
               )}
 
               {remainingFields.map((f) => (
-                <p key={f.id} className="text-[10px] text-white/95 truncate">
-                  <span className="text-white/75 font-medium">{f.label}: </span>
-                  <span className="font-semibold">{f.value}</span>
+                <p key={f.id} className={bodyLineClass}>
+                  <span>{f.label}: </span>
+                  <span className="font-semibold text-white">{f.value}</span>
                 </p>
               ))}
 
               {template.showPersonName && (template.personName || authorName) && (
-                <p className="text-[9.5px] text-white/85 truncate">
-                  Responsable:{' '}
-                  <span className="font-semibold">{template.personName || authorName}</span>
+                <p className={bodyLineClass}>
+                  <span>Responsable: </span>
+                  <span className="font-semibold text-white">
+                    {template.personName || authorName}
+                  </span>
                 </p>
               )}
 
               {template.showCoordinates && (
-                <p className="text-[9.5px] font-mono-tabular text-white/80 truncate">
+                <p className={bodyLineClass}>
                   {formatCoordinates(telemetry.lat, telemetry.lng, template.coordFormat)}
                 </p>
               )}
 
               {(template.showAltitude || template.showCompass) && (
-                <p className="text-[9.5px] font-mono-tabular text-white/80 flex flex-wrap gap-x-2">
+                <p className={`${bodyLineClass} flex flex-wrap gap-x-2`}>
                   {template.showAltitude && telemetry.altitudeM !== null && (
                     <span>Alt: {Math.round(telemetry.altitudeM)}m</span>
                   )}
@@ -554,13 +548,17 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
               )}
 
               {template.showTags && template.tags.length > 0 && (
-                <p className="text-[9.5px] text-white/80 truncate">
-                  Etiquetas: {template.tags.join(' · ')}
-                </p>
+                <p className={bodyLineClass}>Etiquetas: {template.tags.join(' · ')}</p>
               )}
 
               {template.showNote && template.noteText && (
-                <p className="text-[10px] font-medium text-amber-200 line-clamp-1">
+                <p
+                  className={`${
+                    compact || compactScale === 'xs'
+                      ? 'text-[9.5px]'
+                      : 'text-[11px] sm:text-[11.5px]'
+                  } font-medium leading-snug text-amber-200 line-clamp-1`}
+                >
                   Nota: {template.noteText}
                 </p>
               )}
@@ -570,16 +568,10 @@ export const LiveWatermarkHud: React.FC<LiveWatermarkHudProps> = ({
         case 'weather':
           if (!template.showWeather) return null;
           return (
-            <div
-              key="weather"
-              style={{
-                backgroundColor: `rgba(15, 23, 42, ${Math.min(0.5, frostedAlpha).toFixed(2)})`,
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 border border-white/15 text-[10px] font-mono-tabular font-medium text-white/95"
-            >
-              <CloudSun className="w-3 h-3 shrink-0 text-amber-300" />
+            <p key="weather" className={`${bodyLineClass} flex items-center gap-1.5`}>
+              <CloudSun className="w-3.5 h-3.5 shrink-0 text-amber-300" />
               <span className="truncate">{telemetry.weather || 'Clima GPS activo'}</span>
-            </div>
+            </p>
           );
 
         default:

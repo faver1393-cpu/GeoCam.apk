@@ -63,6 +63,7 @@ import {
   SCAN_FILTER_OPTIONS,
   uploadScannedPdfToGoogleDrive,
 } from '../lib/documentScannerEngine';
+import {IosSelect} from './IosSelect';
 import {triggerBrowserDownload} from '../lib/exporters';
 import {getUiTheme, pushGeoCamBackGuard, type UiThemePreset} from '../lib/uiTheme';
 import {
@@ -1351,7 +1352,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
   // ============================================================================
   if (subView === 'editor' && activeDoc && currentPage) {
     return (
-      <div className="h-full w-full bg-[#F4F6F9] text-slate-900 flex flex-col overflow-hidden">
+      <div className="h-full w-full bg-[#F2F2F7] text-slate-900 flex flex-col overflow-hidden">
         {/* Clean Editor Top Bar */}
         <header className="h-14 px-3 sm:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1866,41 +1867,45 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Carpeta
                       </label>
-                      <select
+                      <IosSelect
+                        variant="compact"
+                        menuTitle="Carpeta del documento"
                         value={activeDoc.folder}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           void persistDocument({
                             ...activeDoc,
-                            folder: e.target.value as ScannerFolderCategory,
+                            folder: val as ScannerFolderCategory,
                           })
                         }
-                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-800 bg-white"
-                      >
-                        {FOLDERS.filter((f) => f !== 'Todos').map((f) => (
-                          <option key={f} value={f}>
-                            {f}
-                          </option>
-                        ))}
-                      </select>
+                        options={FOLDERS.filter((f) => f !== 'Todos').map((f) => ({
+                          value: f,
+                          label: f,
+                        }))}
+                        className="w-full"
+                      />
                     </div>
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Tamaño PDF
                       </label>
-                      <select
+                      <IosSelect
+                        variant="compact"
+                        menuAlign="right"
+                        menuTitle="Tamaño de página PDF"
                         value={activeDoc.pageSize}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           void persistDocument({
                             ...activeDoc,
-                            pageSize: e.target.value as 'a4' | 'letter' | 'fit',
+                            pageSize: val as 'a4' | 'letter' | 'fit',
                           })
                         }
-                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-800 bg-white"
-                      >
-                        <option value="a4">A4 Estándar</option>
-                        <option value="letter">Carta (Letter)</option>
-                        <option value="fit">Ajustar a imagen</option>
-                      </select>
+                        options={[
+                          {value: 'a4', label: 'A4 Estándar'},
+                          {value: 'letter', label: 'Carta (Letter)'},
+                          {value: 'fit', label: 'Ajustar a imagen'},
+                        ]}
+                        className="w-full"
+                      />
                     </div>
                   </div>
 
@@ -2024,17 +2029,17 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
 
         {/* Google Drive Upload Confirmation Modal */}
         {driveConfirmDoc && (
-          <div className="fixed inset-0 z-60 bg-slate-950/65 flex items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+          <div className="fixed inset-0 z-60 ios-modal-backdrop flex items-center justify-center p-4">
+            <div className="w-full max-w-sm ios-modal-card p-5 space-y-4">
               <div className="flex items-start gap-3">
                 <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                  style={{backgroundColor: uiTheme.softBg, color: uiTheme.primary}}
+                  className="w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-white"
+                  style={{background: uiTheme.activeBg}}
                 >
                   <CloudUpload className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
                     Guardar PDF en Google Drive
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -2049,7 +2054,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                   type="button"
                   disabled={driveUploading}
                   onClick={() => setDriveConfirmDoc(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -2057,8 +2062,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                   type="button"
                   disabled={driveUploading}
                   onClick={() => void executeConfirmedDriveUpload()}
-                  style={{background: uiTheme.activeBg}}
-                  className="flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold disabled:opacity-50 cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full gc-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {driveUploading ? 'Subiendo...' : 'Confirmar y subir'}
                 </button>
@@ -2069,19 +2073,19 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
 
         {/* PIN Lock Setup Modal */}
         {pinModalOpen && (
-          <div className="fixed inset-0 z-60 bg-slate-950/65 flex items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-3.5">
+          <div className="fixed inset-0 z-60 ios-modal-backdrop flex items-center justify-center p-4">
+            <div className="w-full max-w-sm ios-modal-card p-5 space-y-3.5">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900">Seguridad con PIN</h3>
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">Seguridad con PIN</h3>
                 <button
                   type="button"
                   onClick={() => setPinModalOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                  className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-600 leading-relaxed">
                 Protege cédulas, contratos o facturas sensibles con un código PIN de 4 o más dígitos.
               </p>
               <input
@@ -2090,7 +2094,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                 placeholder="Nuevo PIN (mín. 4 dígitos)"
                 value={newPinDraft}
                 onChange={(e) => setNewPinDraft(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular"
+                className="w-full ios-input px-3.5 py-2.5 text-sm font-mono-tabular"
               />
               <input
                 type="password"
@@ -2098,14 +2102,14 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                 placeholder="Confirmar PIN"
                 value={confirmPinDraft}
                 onChange={(e) => setConfirmPinDraft(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular"
+                className="w-full ios-input px-3.5 py-2.5 text-sm font-mono-tabular"
               />
               <div className="flex gap-2 pt-1">
                 {activeDoc.pinHash && (
                   <button
                     type="button"
                     onClick={() => void handleRemovePinLock()}
-                    className="px-3 py-2.5 rounded-xl border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2.5 rounded-full bg-[#FF3B30]/[0.1] hover:bg-[#FF3B30]/[0.16] text-[#FF3B30] text-xs font-semibold cursor-pointer"
                   >
                     Quitar PIN
                   </button>
@@ -2417,18 +2421,18 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
 
       {/* Centered Delete Confirmation Modal */}
       {deleteConfirmDoc && (
-        <div className="fixed inset-0 z-60 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">¿Eliminar documento?</h3>
+        <div className="fixed inset-0 z-60 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="w-full max-w-sm ios-modal-card p-6 space-y-4 text-center">
+            <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">¿Eliminar documento?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Se eliminará <strong>{deleteConfirmDoc.title}</strong> ({deleteConfirmDoc.pages.length}{' '}
               pág.) del almacenamiento local de este dispositivo.
             </p>
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmDoc(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2440,7 +2444,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                   setDeleteConfirmDoc(null);
                   onNotify('Documento eliminado.');
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                className="flex-1 py-2.5 rounded-full bg-[#FF3B30] hover:bg-[#e03228] text-white text-xs font-semibold cursor-pointer"
               >
                 Eliminar
               </button>
@@ -2451,11 +2455,13 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
 
       {/* Centered PIN Unlock Modal */}
       {pinUnlockDoc && (
-        <div className="fixed inset-0 z-60 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-3.5">
-            <div className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-amber-600" />
-              <h3 className="text-base font-bold text-slate-900">Documento protegido</h3>
+        <div className="fixed inset-0 z-60 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="w-full max-w-sm ios-modal-card p-5 space-y-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-[9px] bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </span>
+              <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">Documento protegido</h3>
             </div>
             <p className="text-xs text-slate-600">
               Ingresa el código PIN para abrir <strong>{pinUnlockDoc.title}</strong>.
@@ -2473,22 +2479,21 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                 if (e.key === 'Enter') void handleVerifyUnlockPin();
               }}
               placeholder="Código PIN"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular"
+              className="w-full ios-input px-3.5 py-2.5 text-sm font-mono-tabular"
             />
-            {pinError && <p className="text-xs font-semibold text-rose-600">{pinError}</p>}
-            <div className="flex gap-2">
+            {pinError && <p className="text-xs font-semibold text-[#FF3B30]">{pinError}</p>}
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setPinUnlockDoc(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => void handleVerifyUnlockPin()}
-                style={{background: uiTheme.activeBg}}
-                className="flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer"
+                className="flex-1 py-2.5 rounded-full gc-btn-primary text-xs font-semibold cursor-pointer"
               >
                 Desbloquear
               </button>
@@ -2499,17 +2504,17 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
 
       {/* Centered Google Drive Upload Confirmation Modal (Library Trigger) */}
       {driveConfirmDoc && (
-        <div className="fixed inset-0 z-60 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-60 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="w-full max-w-sm ios-modal-card p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                style={{backgroundColor: uiTheme.softBg, color: uiTheme.primary}}
+                className="w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-white"
+                style={{background: uiTheme.activeBg}}
               >
                 <CloudUpload className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
                   Guardar PDF en Google Drive
                 </h3>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -2524,7 +2529,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                 type="button"
                 disabled={driveUploading}
                 onClick={() => setDriveConfirmDoc(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2532,8 +2537,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                 type="button"
                 disabled={driveUploading}
                 onClick={() => void executeConfirmedDriveUpload()}
-                style={{background: uiTheme.activeBg}}
-                className="flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold disabled:opacity-50 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full gc-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {driveUploading ? 'Subiendo...' : 'Confirmar y subir'}
               </button>

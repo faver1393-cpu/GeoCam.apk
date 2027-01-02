@@ -22,6 +22,7 @@ import type {
   AlbumEmissionRecord,
   AlbumEstadoFoto,
   AlbumMarca,
+  AlbumPdvLeader,
   AlbumPdvRecord,
   AlbumPhotoRecord,
   AlbumSlotDefinition,
@@ -50,15 +51,15 @@ export const ALBUM_BRAND_META: Record<
     textHex: '#991B1B',
   },
   POPSY_KOKORIKO: {
-    label: 'Popsy + Kokoriko',
-    short: 'Popsy + Kokoriko',
+    label: 'Popsy + Cookie Jaar',
+    short: 'Popsy + Cookie Jaar',
     colorHex: '#00897B',
     softBg: '#E0F2F1',
     textHex: '#00695C',
   },
   COOKIE_JAAR: {
-    label: 'Popsy + Kokoriko',
-    short: 'Popsy + Kokoriko',
+    label: 'Popsy + Cookie Jaar',
+    short: 'Popsy + Cookie Jaar',
     colorHex: '#00897B',
     softBg: '#E0F2F1',
     textHex: '#00695C',
@@ -67,6 +68,125 @@ export const ALBUM_BRAND_META: Record<
 
 export function getAlbumBrandMeta(marca?: AlbumMarca) {
   return (marca && ALBUM_BRAND_META[marca]) || ALBUM_BRAND_META.POPSY;
+}
+
+export function normalizeAlbumLeadersList(
+  leaders: AlbumPdvLeader[],
+  members: TeamMember[] = [],
+): {
+  leaders: AlbumPdvLeader[];
+  assignedUserIds: string[];
+  assignedEmails: string[];
+  assignedNames: string[];
+  assignedUserId: string;
+  assignedEmail: string;
+  assignedName: string;
+} {
+  const deduped: AlbumPdvLeader[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const raw of leaders) {
+    const cleanEmail = (raw.email || '').trim().toLowerCase().slice(0, 200);
+    const cleanUid = (raw.uid || '').trim().slice(0, 128);
+    const matchedMember = members.find(
+      (m) =>
+        (cleanUid && m.uid === cleanUid) ||
+        (cleanEmail && m.email && m.email.trim().toLowerCase() === cleanEmail),
+    );
+    const uid = (matchedMember?.uid || cleanUid || '').trim().slice(0, 128);
+    const email = (cleanEmail || matchedMember?.email?.trim().toLowerCase() || '').slice(0, 200);
+    const name = (
+      raw.name?.trim() ||
+      matchedMember?.displayName?.trim() ||
+      (email ? email.split('@')[0] : '')
+    ).slice(0, 120);
+
+    if (!uid && !email) continue;
+    const dedupeKey = email ? `e:${email}` : `u:${uid}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+    deduped.push({uid: uid || undefined, email, name});
+    if (deduped.length >= 15) break;
+  }
+
+  const assignedUserIds = Array.from(
+    new Set(deduped.map((l) => l.uid || '').filter((v) => v.length > 0)),
+  ).slice(0, 15);
+  const assignedEmails = Array.from(
+    new Set(deduped.map((l) => l.email).filter((v) => v.length > 0)),
+  ).slice(0, 15);
+  const assignedNames = deduped
+    .map((l) => l.name || (l.email ? l.email.split('@')[0] : ''))
+    .filter((v) => v.length > 0)
+    .slice(0, 15);
+
+  const primary = deduped[0];
+  return {
+    leaders: deduped,
+    assignedUserIds,
+    assignedEmails,
+    assignedNames,
+    assignedUserId: primary?.uid || assignedUserIds[0] || '',
+    assignedEmail: primary?.email || assignedEmails[0] || '',
+    assignedName: primary?.name || assignedNames[0] || '',
+  };
+}
+
+export function getPdvAssignedLeaders(
+  pdv: Pick<
+    AlbumPdvRecord,
+    | 'assignedUserId'
+    | 'assignedEmail'
+    | 'assignedName'
+    | 'assignedUserIds'
+    | 'assignedEmails'
+    | 'assignedNames'
+  >,
+  members: TeamMember[] = [],
+): AlbumPdvLeader[] {
+  const raw: AlbumPdvLeader[] = [];
+  const emails = Array.isArray(pdv.assignedEmails) ? pdv.assignedEmails : [];
+  const uids = Array.isArray(pdv.assignedUserIds) ? pdv.assignedUserIds : [];
+  const names = Array.isArray(pdv.assignedNames) ? pdv.assignedNames : [];
+
+  const maxLen = Math.max(emails.length, uids.length, names.length);
+  for (let i = 0; i < maxLen; i++) {
+    const email = (emails[i] || '').trim().toLowerCase();
+    const uid = (uids[i] || '').trim();
+    const name = (names[i] || '').trim();
+    if (email || uid) {
+      raw.push({uid: uid || undefined, email, name});
+    }
+  }
+
+  if (pdv.assignedEmail || pdv.assignedUserId) {
+    raw.push({
+      uid: pdv.assignedUserId || undefined,
+      email: (pdv.assignedEmail || '').trim().toLowerCase(),
+      name: (pdv.assignedName || '').trim(),
+    });
+  }
+
+  return normalizeAlbumLeadersList(raw, members).leaders;
+}
+
+export function isMemberAssignedToPdv(
+  pdv: AlbumPdvRecord,
+  member: Pick<TeamMember, 'uid' | 'email'>,
+): boolean {
+  const emailLower = (member.email || '').trim().toLowerCase();
+  if (pdv.assignedUserId && pdv.assignedUserId === member.uid) return true;
+  if (Array.isArray(pdv.assignedUserIds) && pdv.assignedUserIds.includes(member.uid)) return true;
+  if (emailLower) {
+    if (pdv.assignedEmail && pdv.assignedEmail.trim().toLowerCase() === emailLower) return true;
+    if (
+      Array.isArray(pdv.assignedEmails) &&
+      pdv.assignedEmails.some((e) => e.trim().toLowerCase() === emailLower)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const DEFAULT_ALBUM_SLOTS: AlbumSlotDefinition[] = [
@@ -233,24 +353,24 @@ export const COSTA_SUR_STARTER_PDVS: StarterPdvSeed[] = [
     palabrasClaveOcr: 'juan valdez, bocagrande, cartagena',
   },
   {
-    codigoPdv: 'PK-MON-01',
-    nombrePdv: 'Popsy + Kokoriko Alamedas Montería',
+    codigoPdv: 'PCJ-MON-01',
+    nombrePdv: 'Popsy + Cookie Jaar Alamedas Montería',
     marca: 'POPSY_KOKORIKO',
     ciudad: 'Montería',
     direccionOficial: 'C.C. Alamedas del Sinú, Montería',
     codigoPostal: '230002',
     tieneParque: false,
-    palabrasClaveOcr: 'popsy, kokoriko, alamedas, monteria',
+    palabrasClaveOcr: 'popsy, cookie jaar, alamedas, monteria',
   },
   {
-    codigoPdv: 'PK-CTG-01',
-    nombrePdv: 'Popsy + Kokoriko Caribe Plaza',
+    codigoPdv: 'PCJ-CTG-01',
+    nombrePdv: 'Popsy + Cookie Jaar Caribe Plaza',
     marca: 'POPSY_KOKORIKO',
     ciudad: 'Cartagena',
     direccionOficial: 'C.C. Caribe Plaza, Cartagena',
     codigoPostal: '130001',
     tieneParque: false,
-    palabrasClaveOcr: 'popsy, kokoriko, caribe plaza, cartagena',
+    palabrasClaveOcr: 'popsy, cookie jaar, caribe plaza, cartagena',
   },
 ];
 
@@ -359,16 +479,23 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
   const wb = XLSX.utils.book_new();
   const hasLiveStores = Array.isArray(currentPdvs) && currentPdvs.length > 0;
   const rows = hasLiveStores
-    ? currentPdvs.map((p) => ({
-        Marca: p.marca,
-        Codigo_PDV: p.codigoPdv,
-        Nombre_PDV: p.nombrePdv,
-        Ciudad: p.ciudad || '',
-        Correo_Lider: p.assignedEmail || '',
-        PIN_Opcional: '',
-        Tiene_Parque: p.tieneParque ? 'SI' : 'NO',
-        Direccion_Oficial: p.direccionOficial || '',
-      }))
+    ? currentPdvs.map((p) => {
+        const leaders = getPdvAssignedLeaders(p);
+        const emailsStr = leaders
+          .map((l) => l.email)
+          .filter(Boolean)
+          .join(', ');
+        return {
+          Marca: p.marca === 'POPSY_KOKORIKO' || p.marca === 'COOKIE_JAAR' ? 'POPSY_COOKIE_JAAR' : p.marca,
+          Codigo_PDV: p.codigoPdv,
+          Nombre_PDV: p.nombrePdv,
+          Ciudad: p.ciudad || '',
+          Correo_Lider: emailsStr || p.assignedEmail || '',
+          PIN_Opcional: '',
+          Tiene_Parque: p.tieneParque ? 'SI' : 'NO',
+          Direccion_Oficial: p.direccionOficial || '',
+        };
+      })
     : [
         {
           Marca: 'POPSY',
@@ -385,15 +512,15 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
           Codigo_PDV: 'JV-MON-01',
           Nombre_PDV: 'Juan Valdez Buenavista Montería',
           Ciudad: 'Montería',
-          Correo_Lider: 'lider2@gmail.com',
+          Correo_Lider: 'lider2@gmail.com, encargado2@gmail.com',
           PIN_Opcional: '1234',
           Tiene_Parque: 'NO',
           Direccion_Oficial: 'C.C. Buenavista, Montería',
         },
         {
-          Marca: 'POPSY_KOKORIKO',
-          Codigo_PDV: 'PK-MON-01',
-          Nombre_PDV: 'Popsy + Kokoriko Alamedas Montería',
+          Marca: 'POPSY_COOKIE_JAAR',
+          Codigo_PDV: 'PCJ-MON-01',
+          Nombre_PDV: 'Popsy + Cookie Jaar Alamedas Montería',
           Ciudad: 'Montería',
           Correo_Lider: 'lider3@gmail.com',
           PIN_Opcional: '',
@@ -404,11 +531,11 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
 
   const wsStores = XLSX.utils.json_to_sheet(rows);
   wsStores['!cols'] = [
-    {wch: 18},
+    {wch: 20},
     {wch: 14},
-    {wch: 36},
+    {wch: 38},
     {wch: 16},
-    {wch: 28},
+    {wch: 36},
     {wch: 14},
     {wch: 14},
     {wch: 34},
@@ -416,13 +543,17 @@ export function buildSimplePdvExcelBlob(currentPdvs?: AlbumPdvRecord[]): {
   XLSX.utils.book_append_sheet(wb, wsStores, 'Tiendas');
 
   const instructions = [
-    {Columna: 'Marca', Descripcion: 'Escribe POPSY, JUAN_VALDEZ o POPSY_KOKORIKO (Popsy + Kokoriko).'},
-    {Columna: 'Codigo_PDV', Descripcion: 'Código corto único del punto (ej. PY-01, JV-02, PK-01).'},
+    {
+      Columna: 'Marca',
+      Descripcion: 'Escribe POPSY, JUAN_VALDEZ o POPSY_COOKIE_JAAR (Popsy + Cookie Jaar).',
+    },
+    {Columna: 'Codigo_PDV', Descripcion: 'Código corto único del punto (ej. PY-01, JV-02, PCJ-01).'},
     {Columna: 'Nombre_PDV', Descripcion: 'Nombre completo de la tienda o punto de venta.'},
     {Columna: 'Ciudad', Descripcion: 'Ciudad o municipio del punto.'},
     {
       Columna: 'Correo_Lider',
-      Descripcion: 'Correo Google del líder asignado a esa tienda (para que solo vea su tienda).',
+      Descripcion:
+        'Uno o varios correos Google separados por coma (ej. lider1@gmail.com, lider2@gmail.com).',
     },
     {
       Columna: 'PIN_Opcional',
@@ -493,6 +624,7 @@ export interface ParsedPdvImportRow {
   marca: AlbumMarca;
   ciudad: string;
   assignedEmail: string;
+  assignedEmails?: string[];
   rawPin: string;
   tieneParque: boolean;
   direccionOficial: string;
@@ -552,7 +684,7 @@ export async function parsePdvExcelFile(file: File): Promise<ParsedPdvImportRow[
       marca === 'JUAN_VALDEZ'
         ? 'JV'
         : marca === 'POPSY_KOKORIKO' || marca === 'COOKIE_JAAR'
-        ? 'PK'
+        ? 'PCJ'
         : 'PY';
     let codigoPdv = (rawCode || `${prefix}-${String(out.length + 1).padStart(2, '0')}`)
       .toUpperCase()
@@ -565,17 +697,24 @@ export async function parsePdvExcelFile(file: File): Promise<ParsedPdvImportRow[
     seenCodes.add(codigoPdv);
 
     const ciudad = readRowCell(row, ['ciudad', 'municipio', 'city', 'zona']).slice(0, 80);
-    const assignedEmail = readRowCell(row, [
+    const rawEmailsCell = readRowCell(row, [
       'correo_lider',
+      'correos_lideres',
       'correo',
       'email',
       'mail',
       'responsable',
       'usuario',
-    ])
-      .toLowerCase()
-      .replace(/\s+/g, '')
-      .slice(0, 200);
+    ]);
+    const rawTokens = rawEmailsCell
+      .split(/[,;\n]+/)
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    const validEmails = Array.from(
+      new Set(rawTokens.filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))),
+    ).slice(0, 15);
+    const hasInvalidEmail = rawTokens.length > validEmails.length;
+    const assignedEmail = validEmails[0] || '';
     const rawPin = readRowCell(row, ['pin_opcional', 'pin', 'clave'])
       .replace(/\s+/g, '')
       .slice(0, 12);
@@ -586,17 +725,17 @@ export async function parsePdvExcelFile(file: File): Promise<ParsedPdvImportRow[
       240,
     );
 
-    const warning =
-      assignedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(assignedEmail)
-        ? 'Formato de correo inválido (se limpiará si no lo corriges).'
-        : undefined;
+    const warning = hasInvalidEmail
+      ? 'Algún correo tiene formato inválido y fue omitido.'
+      : undefined;
 
     out.push({
       codigoPdv,
       nombrePdv: nombrePdv.slice(0, 140),
       marca,
       ciudad,
-      assignedEmail: warning ? '' : assignedEmail,
+      assignedEmail,
+      assignedEmails: validEmails,
       rawPin,
       tieneParque,
       direccionOficial,
@@ -801,9 +940,15 @@ export async function generateNativeAlbumPptx(params: {
         bold: true,
         color: '0F172A',
       });
+      const pdvLeaders = getPdvAssignedLeaders(pdv);
+      const leaderSummary = pdvLeaders
+        .map((l) => l.name || l.email)
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ');
       slide.addText(
         `${pdv.codigoPdv}${pdv.ciudad ? ` · ${pdv.ciudad}` : ''}${
-          pdv.assignedName ? ` · Líder: ${pdv.assignedName}` : ''
+          leaderSummary ? ` · Líderes: ${leaderSummary}` : ''
         }`,
         {
           x: 0.55,
@@ -987,6 +1132,24 @@ function parseAlbumPdvDoc(raw: Record<string, any>): AlbumPdvRecord {
   const rawMarca = (raw.marca || 'POPSY') as AlbumMarca;
   const normalizedMarca: AlbumMarca =
     rawMarca === 'COOKIE_JAAR' ? 'POPSY_KOKORIKO' : rawMarca;
+  const assignedUserIds = Array.isArray(raw.assignedUserIds)
+    ? (raw.assignedUserIds as unknown[]).map((v) => String(v || '').trim()).filter(Boolean)
+    : raw.assignedUserId
+    ? [String(raw.assignedUserId).trim()]
+    : [];
+  const assignedEmails = Array.isArray(raw.assignedEmails)
+    ? (raw.assignedEmails as unknown[])
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean)
+    : raw.assignedEmail
+    ? [String(raw.assignedEmail).trim().toLowerCase()]
+    : [];
+  const assignedNames = Array.isArray(raw.assignedNames)
+    ? (raw.assignedNames as unknown[]).map((v) => String(v || '').trim()).filter(Boolean)
+    : raw.assignedName
+    ? [String(raw.assignedName).trim()]
+    : [];
+
   return {
     id: raw.id,
     teamId: raw.teamId,
@@ -1000,9 +1163,12 @@ function parseAlbumPdvDoc(raw: Record<string, any>): AlbumPdvRecord {
     lng: typeof raw.lng === 'number' && Number.isFinite(raw.lng) ? raw.lng : undefined,
     tieneParque: Boolean(raw.tieneParque),
     palabrasClaveOcr: raw.palabrasClaveOcr || '',
-    assignedUserId: raw.assignedUserId || '',
-    assignedEmail: raw.assignedEmail || '',
-    assignedName: raw.assignedName || '',
+    assignedUserId: raw.assignedUserId || assignedUserIds[0] || '',
+    assignedEmail: raw.assignedEmail || assignedEmails[0] || '',
+    assignedName: raw.assignedName || assignedNames[0] || '',
+    assignedUserIds,
+    assignedEmails,
+    assignedNames,
     pinHash: raw.pinHash || '',
     hasPin: Boolean(raw.hasPin),
     active: raw.active !== false,
@@ -1038,11 +1204,18 @@ export function subscribeTeamAlbumPdvs(
     );
   }
 
-  // Strict Store Isolation for field_tech: combine UID query and lowercased email query
+  // Strict Store Isolation for field_tech: combine single + multi-leader UID & email queries
   const byUid = new Map<string, AlbumPdvRecord>();
+  const byUidsArr = new Map<string, AlbumPdvRecord>();
   const byEmail = new Map<string, AlbumPdvRecord>();
+  const byEmailsArr = new Map<string, AlbumPdvRecord>();
   const emitMerged = () => {
-    const merged = new Map<string, AlbumPdvRecord>([...byUid, ...byEmail]);
+    const merged = new Map<string, AlbumPdvRecord>([
+      ...byUid,
+      ...byUidsArr,
+      ...byEmail,
+      ...byEmailsArr,
+    ]);
     const list = Array.from(merged.values()).sort((a, b) =>
       a.nombrePdv.localeCompare(b.nombrePdv, 'es'),
     );
@@ -1069,6 +1242,23 @@ export function subscribeTeamAlbumPdvs(
     ),
   );
 
+  unsubs.push(
+    onSnapshot(
+      query(colRef, where('assignedUserIds', 'array-contains', user.uid), limit(50)),
+      (snap) => {
+        byUidsArr.clear();
+        snap.docs.forEach((d) => {
+          const item = parseAlbumPdvDoc(d.data());
+          byUidsArr.set(item.id, item);
+        });
+        emitMerged();
+      },
+      (err) => {
+        console.error('Assigned PDV (UIDs array) listener error:', err);
+      },
+    ),
+  );
+
   const emailLower = (user.email || '').trim().toLowerCase();
   if (emailLower) {
     unsubs.push(
@@ -1085,6 +1275,22 @@ export function subscribeTeamAlbumPdvs(
         (err) => {
           console.error('Assigned PDV (email) listener error:', err);
           onError?.(err);
+        },
+      ),
+    );
+    unsubs.push(
+      onSnapshot(
+        query(colRef, where('assignedEmails', 'array-contains', emailLower), limit(50)),
+        (snap) => {
+          byEmailsArr.clear();
+          snap.docs.forEach((d) => {
+            const item = parseAlbumPdvDoc(d.data());
+            byEmailsArr.set(item.id, item);
+          });
+          emitMerged();
+        },
+        (err) => {
+          console.error('Assigned PDV (emails array) listener error:', err);
         },
       ),
     );
@@ -1112,6 +1318,9 @@ export async function saveAlbumPdvDoc(
     assignedUserId?: string;
     assignedEmail?: string;
     assignedName?: string;
+    assignedUserIds?: string[];
+    assignedEmails?: string[];
+    assignedNames?: string[];
     pinHash?: string;
     hasPin?: boolean;
     active?: boolean;
@@ -1122,6 +1331,29 @@ export async function saveAlbumPdvDoc(
   const id = pdv.id || makeAlbumSafeId('pdv');
   const path = `teams/${teamId}/albumPdvs/${id}`;
   const cleanEmail = (pdv.assignedEmail || '').trim().toLowerCase().slice(0, 200);
+  const cleanUid = (pdv.assignedUserId || '').trim().slice(0, 128);
+  const cleanName = (pdv.assignedName || '').trim().slice(0, 120);
+  const assignedUserIds = Array.from(
+    new Set([...(pdv.assignedUserIds || []), ...(cleanUid ? [cleanUid] : [])].map((v) => v.trim()).filter(Boolean)),
+  ).slice(0, 15);
+  const assignedEmails = Array.from(
+    new Set(
+      [...(pdv.assignedEmails || []), ...(cleanEmail ? [cleanEmail] : [])]
+        .map((v) => v.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ).slice(0, 15);
+  const assignedNames = (
+    Array.isArray(pdv.assignedNames) && pdv.assignedNames.length > 0
+      ? pdv.assignedNames
+      : cleanName
+      ? [cleanName]
+      : []
+  )
+    .map((v) => v.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 15);
+
   const cleanPinHash = (pdv.pinHash || '').slice(0, 64);
   const coordsPatch =
     typeof pdv.lat === 'number' &&
@@ -1145,9 +1377,12 @@ export async function saveAlbumPdvDoc(
         ...coordsPatch,
         tieneParque: Boolean(pdv.tieneParque),
         palabrasClaveOcr: (pdv.palabrasClaveOcr || '').trim().slice(0, 300),
-        assignedUserId: (pdv.assignedUserId || '').trim().slice(0, 128),
-        assignedEmail: cleanEmail,
-        assignedName: (pdv.assignedName || '').trim().slice(0, 120),
+        assignedUserId: cleanUid || assignedUserIds[0] || '',
+        assignedEmail: cleanEmail || assignedEmails[0] || '',
+        assignedName: cleanName || assignedNames[0] || '',
+        assignedUserIds,
+        assignedEmails,
+        assignedNames,
         pinHash: cleanPinHash,
         hasPin: Boolean(cleanPinHash),
         active: pdv.active !== false,
@@ -1166,9 +1401,12 @@ export async function saveAlbumPdvDoc(
         ...coordsPatch,
         tieneParque: Boolean(pdv.tieneParque),
         palabrasClaveOcr: (pdv.palabrasClaveOcr || '').trim().slice(0, 300),
-        assignedUserId: (pdv.assignedUserId || '').trim().slice(0, 128),
-        assignedEmail: cleanEmail,
-        assignedName: (pdv.assignedName || '').trim().slice(0, 120),
+        assignedUserId: cleanUid || assignedUserIds[0] || '',
+        assignedEmail: cleanEmail || assignedEmails[0] || '',
+        assignedName: cleanName || assignedNames[0] || '',
+        assignedUserIds,
+        assignedEmails,
+        assignedNames,
         pinHash: cleanPinHash,
         hasPin: Boolean(cleanPinHash),
         active: pdv.active !== false,
@@ -1201,22 +1439,48 @@ export async function updateAlbumPdvPinDoc(
   }
 }
 
-export async function assignAlbumPdvLeaderDoc(
+export async function updateAlbumPdvLeadersDoc(
   teamId: string,
   pdvId: string,
-  assignment: {assignedUserId: string; assignedEmail: string; assignedName: string},
+  leaders: AlbumPdvLeader[],
+  members: TeamMember[] = [],
 ): Promise<void> {
   const path = `teams/${teamId}/albumPdvs/${pdvId}`;
+  const normalized = normalizeAlbumLeadersList(leaders, members);
   try {
     await updateDoc(doc(db, 'teams', teamId, 'albumPdvs', pdvId), {
-      assignedUserId: (assignment.assignedUserId || '').trim().slice(0, 128),
-      assignedEmail: (assignment.assignedEmail || '').trim().toLowerCase().slice(0, 200),
-      assignedName: (assignment.assignedName || '').trim().slice(0, 120),
+      assignedUserId: normalized.assignedUserId,
+      assignedEmail: normalized.assignedEmail,
+      assignedName: normalized.assignedName,
+      assignedUserIds: normalized.assignedUserIds,
+      assignedEmails: normalized.assignedEmails,
+      assignedNames: normalized.assignedNames,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
+}
+
+export async function assignAlbumPdvLeaderDoc(
+  teamId: string,
+  pdvId: string,
+  assignment: {assignedUserId: string; assignedEmail: string; assignedName: string},
+): Promise<void> {
+  const hasAny = Boolean(assignment.assignedUserId || assignment.assignedEmail);
+  await updateAlbumPdvLeadersDoc(
+    teamId,
+    pdvId,
+    hasAny
+      ? [
+          {
+            uid: assignment.assignedUserId,
+            email: assignment.assignedEmail,
+            name: assignment.assignedName,
+          },
+        ]
+      : [],
+  );
 }
 
 export async function deleteAlbumPdvDoc(teamId: string, pdvId: string): Promise<void> {
@@ -1250,10 +1514,19 @@ export async function batchImportAlbumPdvsToFirestore(
       for (const row of chunk) {
         const cleanCode = row.codigoPdv.trim().toUpperCase().slice(0, 40);
         const existing = existingByCode.get(cleanCode);
-        const emailLower = (row.assignedEmail || '').trim().toLowerCase();
-        const matchedMember = emailLower
-          ? members.find((m) => (m.email || '').toLowerCase() === emailLower)
-          : undefined;
+        const rowEmails =
+          Array.isArray(row.assignedEmails) && row.assignedEmails.length > 0
+            ? row.assignedEmails
+            : row.assignedEmail
+            ? [row.assignedEmail.trim().toLowerCase()]
+            : [];
+        const rawLeaders: AlbumPdvLeader[] =
+          rowEmails.length > 0
+            ? rowEmails.map((em) => ({email: em, name: ''}))
+            : existing
+            ? getPdvAssignedLeaders(existing, members)
+            : [];
+        const normalizedLeaders = normalizeAlbumLeadersList(rawLeaders, members);
         const pinHash = row.rawPin ? await hashAlbumPin(row.rawPin) : '';
 
         if (existing) {
@@ -1268,12 +1541,12 @@ export async function batchImportAlbumPdvsToFirestore(
               0,
               300,
             ),
-            assignedUserId: matchedMember?.uid || existing.assignedUserId || '',
-            assignedEmail: (emailLower || existing.assignedEmail || '').slice(0, 200),
-            assignedName: (
-              matchedMember?.displayName ||
-              (emailLower ? emailLower.split('@')[0] : existing.assignedName || '')
-            ).slice(0, 120),
+            assignedUserId: normalizedLeaders.assignedUserId,
+            assignedEmail: normalizedLeaders.assignedEmail,
+            assignedName: normalizedLeaders.assignedName,
+            assignedUserIds: normalizedLeaders.assignedUserIds,
+            assignedEmails: normalizedLeaders.assignedEmails,
+            assignedNames: normalizedLeaders.assignedNames,
             ...(row.rawPin ? {pinHash, hasPin: Boolean(pinHash)} : {}),
             active: true,
             updatedAt: serverTimestamp(),
@@ -1294,11 +1567,12 @@ export async function batchImportAlbumPdvsToFirestore(
               0,
               300,
             ),
-            assignedUserId: matchedMember?.uid || '',
-            assignedEmail: emailLower.slice(0, 200),
-            assignedName: (
-              matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : '')
-            ).slice(0, 120),
+            assignedUserId: normalizedLeaders.assignedUserId,
+            assignedEmail: normalizedLeaders.assignedEmail,
+            assignedName: normalizedLeaders.assignedName,
+            assignedUserIds: normalizedLeaders.assignedUserIds,
+            assignedEmails: normalizedLeaders.assignedEmails,
+            assignedNames: normalizedLeaders.assignedNames,
             pinHash,
             hasPin: Boolean(pinHash),
             active: true,
@@ -1362,6 +1636,8 @@ function parseAlbumPhotoDoc(raw: Record<string, any>): AlbumPhotoRecord {
     authorName: raw.authorName || '',
     assignedEmail: raw.assignedEmail || '',
     assignedUserId: raw.assignedUserId || '',
+    assignedEmails: Array.isArray(raw.assignedEmails) ? raw.assignedEmails : [],
+    assignedUserIds: Array.isArray(raw.assignedUserIds) ? raw.assignedUserIds : [],
     fechaSubidaIso: raw.fechaSubidaIso || new Date().toISOString(),
   };
 }
@@ -1396,11 +1672,18 @@ export function subscribeTeamAlbumPhotos(
     );
   }
 
-  // Store-isolated listener for field_tech (avoids composite index & strictly obeys rules)
+  // Store-isolated listener for field_tech (supports single + multi-leader assignments)
   const byAuthor = new Map<string, AlbumPhotoRecord>();
   const byEmail = new Map<string, AlbumPhotoRecord>();
+  const byEmailsArr = new Map<string, AlbumPhotoRecord>();
+  const byUidsArr = new Map<string, AlbumPhotoRecord>();
   const emitMerged = () => {
-    const merged = new Map<string, AlbumPhotoRecord>([...byAuthor, ...byEmail]);
+    const merged = new Map<string, AlbumPhotoRecord>([
+      ...byAuthor,
+      ...byEmail,
+      ...byEmailsArr,
+      ...byUidsArr,
+    ]);
     const list = Array.from(merged.values())
       .filter((p) => p.periodo === periodo)
       .sort(
@@ -1429,6 +1712,23 @@ export function subscribeTeamAlbumPhotos(
     ),
   );
 
+  unsubs.push(
+    onSnapshot(
+      query(colRef, where('assignedUserIds', 'array-contains', user.uid), limit(150)),
+      (snap) => {
+        byUidsArr.clear();
+        snap.docs.forEach((d) => {
+          const item = parseAlbumPhotoDoc(d.data());
+          byUidsArr.set(item.id, item);
+        });
+        emitMerged();
+      },
+      (err) => {
+        console.error('Album photos (assignedUserIds) error:', err);
+      },
+    ),
+  );
+
   const emailLower = (user.email || '').trim().toLowerCase();
   if (emailLower) {
     unsubs.push(
@@ -1448,6 +1748,22 @@ export function subscribeTeamAlbumPhotos(
         },
       ),
     );
+    unsubs.push(
+      onSnapshot(
+        query(colRef, where('assignedEmails', 'array-contains', emailLower), limit(150)),
+        (snap) => {
+          byEmailsArr.clear();
+          snap.docs.forEach((d) => {
+            const item = parseAlbumPhotoDoc(d.data());
+            byEmailsArr.set(item.id, item);
+          });
+          emitMerged();
+        },
+        (err) => {
+          console.error('Album photos (assignedEmails) error:', err);
+        },
+      ),
+    );
   }
 
   return () => {
@@ -1461,6 +1777,22 @@ export async function createAlbumPhotoDoc(
 ): Promise<string> {
   const id = makeAlbumSafeId('aph');
   const path = `teams/${teamId}/albumPhotos/${id}`;
+  const cleanEmail = (photo.assignedEmail || '').trim().toLowerCase().slice(0, 200);
+  const cleanUid = (photo.assignedUserId || '').slice(0, 128);
+  const assignedEmails = Array.from(
+    new Set(
+      [...(photo.assignedEmails || []), ...(cleanEmail ? [cleanEmail] : [])]
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ).slice(0, 15);
+  const assignedUserIds = Array.from(
+    new Set(
+      [...(photo.assignedUserIds || []), ...(cleanUid ? [cleanUid] : [])]
+        .map((u) => u.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 15);
   try {
     const payload: Record<string, unknown> = {
       id,
@@ -1484,8 +1816,10 @@ export async function createAlbumPhotoDoc(
       origenApp: photo.origenApp === 'ARCHIVO' ? 'ARCHIVO' : 'GEOCAM',
       authorId: photo.authorId,
       authorName: photo.authorName.slice(0, 120),
-      assignedEmail: (photo.assignedEmail || '').trim().toLowerCase().slice(0, 200),
-      assignedUserId: (photo.assignedUserId || '').slice(0, 128),
+      assignedEmail: cleanEmail || assignedEmails[0] || '',
+      assignedUserId: cleanUid || assignedUserIds[0] || '',
+      assignedEmails,
+      assignedUserIds,
       fechaSubidaIso: photo.fechaSubidaIso.slice(0, 40),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

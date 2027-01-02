@@ -36,6 +36,7 @@ import type {
 } from '../types/geocam';
 import {resolveSmartPdvName} from '../lib/telemetry';
 import {VoiceDictationButton} from './VoiceDictationButton';
+import {IosSelect} from './IosSelect';
 
 function appendDictatedText(current: string, spoken: string): string {
   const cleanSpoken = spoken.trim();
@@ -593,10 +594,10 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
     const selectedAssignee = members.find((m) => m.uid === draft.assigneeId);
 
     return (
-      <div className="h-full overflow-y-auto bg-[#F4F6F9] pb-28">
+      <div className="h-full overflow-y-auto bg-[#F2F2F7] pb-28">
         <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5">
           {/* Top Sticky-Feel Builder Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 px-4 py-3.5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 ios-grouped-card px-4 py-3.5 shadow-xs">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -628,7 +629,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
           </div>
 
           {/* BLOQUE 1: DATOS PRINCIPALES DE LA VISITA */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+          <section className="ios-grouped-card p-4 sm:p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full gc-bg-accent text-white text-xs font-extrabold flex items-center justify-center">
@@ -757,20 +758,23 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                 <label className="block text-xs font-bold text-slate-700">
                   Asignar checklist a integrante del equipo
                 </label>
-                <select
+                <IosSelect
+                  searchable={members.length > 5}
+                  menuTitle="Asignar checklist a"
                   value={draft.assigneeId}
-                  onChange={(e) =>
-                    onUpdateDraft((prev) => ({...prev, assigneeId: e.target.value}))
+                  onChange={(val) =>
+                    onUpdateDraft((prev) => ({...prev, assigneeId: val}))
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium bg-white gc-focus"
-                >
-                  <option value="">Todo el equipo (cualquier miembro)</option>
-                  {members.map((m) => (
-                    <option key={m.uid} value={m.uid}>
-                      {m.displayName} {m.uid === authorId ? '(Tú)' : ''}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    {value: '', label: 'Todo el equipo (cualquier miembro)'},
+                    ...members.map((m) => ({
+                      value: m.uid,
+                      label: `${m.displayName}${m.uid === authorId ? ' (Tú)' : ''}`,
+                      subtitle: m.email || undefined,
+                    })),
+                  ]}
+                  className="w-full"
+                />
                 <p className="text-[11px] text-slate-500">
                   {selectedAssignee
                     ? `Al enviar, ${selectedAssignee.displayName} recibirá una notificación directa en su cámara.`
@@ -809,7 +813,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
           </section>
 
           {/* BLOQUE 2: MULTI-FOTO ANTES + DESCRIPCIÓN ("Tomar foto y escribir" × N) */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+          <section className="ios-grouped-card p-4 sm:p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full bg-amber-500 text-slate-950 text-xs font-extrabold flex items-center justify-center">
@@ -1054,7 +1058,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
         {/* Zoom Preview Modal for Draft BEFORE photo */}
         {compareModal && (
           <div
-            className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4"
             onClick={() => setCompareModal(null)}
           >
             <div
@@ -1107,7 +1111,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
       : 0;
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9]">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7]">
       <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
         {/* Header + Primary Action */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1192,7 +1196,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
 
         {/* Main Content Grid */}
         {filteredChecklists.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+          <div className="ios-grouped-card p-10 text-center space-y-3">
             <ClipboardCheck className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm font-bold text-slate-800">
               {filterTab === 'mine'
@@ -1291,7 +1295,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
             {selectedRun && (
               <div className="lg:col-span-8 space-y-4">
                 {/* Summary & Review Card */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="ios-grouped-card p-4 sm:p-5 shadow-xs space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1326,18 +1330,23 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                         Responsable asignado
                       </span>
                       {canManageAssignment ? (
-                        <select
+                        <IosSelect
+                          variant="compact"
+                          menuAlign="right"
+                          searchable={members.length > 5}
+                          menuTitle="Reasignar responsable"
                           value={selectedRun.assigneeId || ''}
-                          onChange={(e) => handleReassignChecklist(selectedRun, e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 gc-focus"
-                        >
-                          <option value="">Todo el equipo</option>
-                          {members.map((m) => (
-                            <option key={m.uid} value={m.uid}>
-                              {m.displayName} {m.uid === authorId ? '(Tú)' : ''}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => handleReassignChecklist(selectedRun, val)}
+                          options={[
+                            {value: '', label: 'Todo el equipo'},
+                            ...members.map((m) => ({
+                              value: m.uid,
+                              label: `${m.displayName}${m.uid === authorId ? ' (Tú)' : ''}`,
+                              subtitle: m.email || undefined,
+                            })),
+                          ]}
+                          className="w-full"
+                        />
                       ) : (
                         <p className="text-xs font-bold text-slate-800">
                           {selectedRun.assigneeName || 'Todo el equipo'}
@@ -1534,7 +1543,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
                     return (
                       <div
                         key={step.id}
-                        className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3"
+                        className="ios-grouped-card p-4 shadow-xs space-y-3"
                       >
                         {/* Step Title Row */}
                         <div className="flex items-start justify-between gap-3">
@@ -1883,7 +1892,7 @@ export const ChecklistMode: React.FC<ChecklistModeProps> = ({
       {/* Full-Screen Before vs. After Comparison Lightbox */}
       {compareModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4"
           onClick={() => setCompareModal(null)}
         >
           <div

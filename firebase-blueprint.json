@@ -225,6 +225,9 @@
         "assignedUserId": { "type": "string", "maxLength": 128 },
         "assignedEmail": { "type": "string", "maxLength": 200 },
         "assignedName": { "type": "string", "maxLength": 120 },
+        "assignedUserIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 15 },
+        "assignedEmails": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 15 },
+        "assignedNames": { "type": "array", "items": { "type": "string", "maxLength": 120 }, "maxItems": 15 },
         "pinHash": { "type": "string", "maxLength": 64 },
         "hasPin": { "type": "boolean" },
         "active": { "type": "boolean" },
@@ -265,6 +268,8 @@
         "authorName": { "type": "string", "maxLength": 120 },
         "assignedEmail": { "type": "string", "maxLength": 200 },
         "assignedUserId": { "type": "string", "maxLength": 128 },
+        "assignedEmails": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 15 },
+        "assignedUserIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 15 },
         "fechaSubidaIso": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -289,6 +294,49 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "teamId", "periodo", "titulo", "nombreArchivo", "totalDiapositivas", "emitidaPorUid", "emitidaPorNombre", "fechaEmisionIso", "createdAt"]
+    },
+    "TeamTask": {
+      "title": "TeamTask",
+      "description": "Store-specific function or task assigned by team manager/supervisor to a member.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 800 },
+        "pdvId": { "type": "string", "maxLength": 128 },
+        "pdvName": { "type": "string", "maxLength": 140 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "assigneeEmail": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "dueDate": { "type": "string", "maxLength": 24 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "title", "assigneeId", "assigneeName", "priority", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "TeamMessage": {
+      "title": "TeamMessage",
+      "description": "Real-time team channel and direct member messages inside a Teamspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["owner", "admin", "supervisor", "field_tech"] },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "recipientEmail": { "type": "string", "maxLength": 200 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "relatedPdvName": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "senderId", "senderName", "senderRole", "recipientId", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -339,6 +387,14 @@
     "/teams/{teamId}/albumEmissions/{emissionId}": {
       "schema": { "$ref": "#/entities/AlbumEmission" },
       "description": "Immutable closing PowerPoint emission history."
+    },
+    "/teams/{teamId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TeamTask" },
+      "description": "Assigned store functions and operational tasks per team member."
+    },
+    "/teams/{teamId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TeamMessage" },
+      "description": "Real-time team announcements and direct member chat messages."
     },
     "/verificationLedger/{photoCode}": {
       "schema": { "$ref": "#/entities/VerificationRecord" },

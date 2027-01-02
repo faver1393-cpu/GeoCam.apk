@@ -45,6 +45,7 @@ import type {
   AlbumEmissionRecord,
   AlbumEstadoFoto,
   AlbumMarca,
+  AlbumPdvLeader,
   AlbumPdvRecord,
   AlbumPhotoRecord,
   AlbumSlotDefinition,
@@ -73,11 +74,13 @@ import {
   generateNativeAlbumPptx,
   getAlbumBrandMeta,
   getCurrentAlbumPeriodoYm,
+  getPdvAssignedLeaders,
   hashAlbumPin,
   loadLocalNativeAlbumState,
   loadTeamAlbumConfig,
   loadTeamAlbumEmissions,
   makeAlbumSafeId,
+  normalizeAlbumLeadersList,
   parsePdvExcelFile,
   reviewAlbumPhotoDoc,
   saveAlbumEmissionDoc,
@@ -96,6 +99,7 @@ import {
   verifyAlbumPin,
   type ParsedPdvImportRow,
 } from '../lib/nativeAlbumEngine';
+import {IosSelect, IosSwitch} from './IosSelect';
 
 export interface AlbumCameraBinding {
   pdvId: string;
@@ -254,7 +258,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   const [pdvFormLat, setPdvFormLat] = useState<number | undefined>(undefined);
   const [pdvFormLng, setPdvFormLng] = useState<number | undefined>(undefined);
   const [pdvFormParque, setPdvFormParque] = useState(false);
-  const [pdvFormEmail, setPdvFormEmail] = useState('');
+  const [pdvFormLeaders, setPdvFormLeaders] = useState<AlbumPdvLeader[]>([]);
+  const [pdvFormEmailInput, setPdvFormEmailInput] = useState('');
   const [pdvFormPin, setPdvFormPin] = useState('');
   const [pdvFormClearPin, setPdvFormClearPin] = useState(false);
   const [savingPdv, setSavingPdv] = useState(false);
@@ -522,14 +527,15 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       if (!matchesBrandFilter(p.marca)) return false;
       if (storeSearch.trim()) {
         const q = storeSearch.toLowerCase();
-        const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.direccionOficial || ''} ${p.assignedEmail || ''} ${
-          p.assignedName || ''
-        }`.toLowerCase();
+        const leaderText = getPdvAssignedLeaders(p, members)
+          .map((l) => `${l.name} ${l.email}`)
+          .join(' ');
+        const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.direccionOficial || ''} ${leaderText}`.toLowerCase();
         return hay.includes(q);
       }
       return true;
     });
-  }, [pdvs, matchesBrandFilter, storeSearch]);
+  }, [pdvs, matchesBrandFilter, storeSearch, members]);
 
   const filteredReviewPhotos = useMemo(() => {
     return photos.filter((p) => {
@@ -568,7 +574,18 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     setPdvFormLat(typeof telemetry.lat === 'number' ? telemetry.lat : undefined);
     setPdvFormLng(typeof telemetry.lng === 'number' ? telemetry.lng : undefined);
     setPdvFormParque(false);
-    setPdvFormEmail(!isSupervisorOrAbove ? currentUserEmail || '' : '');
+    setPdvFormLeaders(
+      !isSupervisorOrAbove && currentUserEmail
+        ? [
+            {
+              uid: currentUserId || undefined,
+              email: currentUserEmail.trim().toLowerCase(),
+              name: currentUserName || currentUserEmail.split('@')[0],
+            },
+          ]
+        : [],
+    );
+    setPdvFormEmailInput('');
     setPdvFormPin('');
     setPdvFormClearPin(false);
     setPdvModalOpen(true);
@@ -584,10 +601,60 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     setPdvFormLat(pdv.lat);
     setPdvFormLng(pdv.lng);
     setPdvFormParque(pdv.tieneParque);
-    setPdvFormEmail(pdv.assignedEmail || '');
+    setPdvFormLeaders(getPdvAssignedLeaders(pdv, members));
+    setPdvFormEmailInput('');
     setPdvFormPin('');
     setPdvFormClearPin(false);
     setPdvModalOpen(true);
+  };
+
+  const handleAddMemberLeaderToForm = (memberUid: string) => {
+    if (!memberUid) return;
+    const member = members.find((m) => m.uid === memberUid);
+    if (!member) return;
+    const next = normalizeAlbumLeadersList(
+      [
+        ...pdvFormLeaders,
+        {
+          uid: member.uid,
+          email: (member.email || '').trim().toLowerCase(),
+          name: member.displayName || member.email || 'Líder',
+        },
+      ],
+      members,
+    ).leaders;
+    setPdvFormLeaders(next);
+  };
+
+  const handleAddManualEmailLeaderToForm = () => {
+    const tokens = pdvFormEmailInput
+      .split(/[,;\s]+/)
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+    const valid = tokens.filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (valid.length === 0) {
+      onNotify('Escribe un correo Google válido para agregar al encargado.');
+      return;
+    }
+    const next = normalizeAlbumLeadersList(
+      [...pdvFormLeaders, ...valid.map((email) => ({email, name: ''}))],
+      members,
+    ).leaders;
+    setPdvFormLeaders(next);
+    setPdvFormEmailInput('');
+  };
+
+  const handleRemoveLeaderFromForm = (target: AlbumPdvLeader) => {
+    setPdvFormLeaders((prev) =>
+      prev.filter(
+        (l) =>
+          !(
+            (target.email && l.email.toLowerCase() === target.email.toLowerCase()) ||
+            (target.uid && l.uid === target.uid)
+          ),
+      ),
+    );
   };
 
   const handleCaptureCurrentGpsForPdv = () => {
@@ -617,14 +684,25 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     }
     setSavingPdv(true);
     try {
-      const emailLower = (
-        !isSupervisorOrAbove && currentUserEmail ? currentUserEmail : pdvFormEmail
-      )
-        .trim()
-        .toLowerCase();
-      const matchedMember = emailLower
-        ? members.find((m) => (m.email || '').toLowerCase() === emailLower)
-        : undefined;
+      const pendingTypedEmails = pdvFormEmailInput
+        .split(/[,;\s]+/)
+        .map((t) => t.trim().toLowerCase())
+        .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+
+      const rawLeaders: AlbumPdvLeader[] = !isSupervisorOrAbove
+        ? [
+            {
+              uid: currentUserId || undefined,
+              email: (currentUserEmail || '').trim().toLowerCase(),
+              name: currentUserName || '',
+            },
+          ]
+        : [
+            ...pdvFormLeaders,
+            ...pendingTypedEmails.map((email) => ({email, name: ''})),
+          ];
+
+      const normalizedLeaders = normalizeAlbumLeadersList(rawLeaders, members);
 
       let pinHash = editingPdv?.pinHash || '';
       if (pdvFormClearPin) {
@@ -637,7 +715,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
         pdvFormMarca === 'JUAN_VALDEZ'
           ? 'JV'
           : pdvFormMarca === 'POPSY_KOKORIKO' || pdvFormMarca === 'COOKIE_JAAR'
-          ? 'PK'
+          ? 'PCJ'
           : 'PY';
       const code =
         pdvFormCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') ||
@@ -657,12 +735,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             lat: typeof pdvFormLat === 'number' ? pdvFormLat : undefined,
             lng: typeof pdvFormLng === 'number' ? pdvFormLng : undefined,
             tieneParque: pdvFormParque,
-            assignedUserId: matchedMember?.uid || (!isSupervisorOrAbove ? currentUserId : ''),
-            assignedEmail: emailLower,
-            assignedName:
-              matchedMember?.displayName ||
-              (!isSupervisorOrAbove ? currentUserName : '') ||
-              (emailLower ? emailLower.split('@')[0] : ''),
+            assignedUserId: normalizedLeaders.assignedUserId,
+            assignedEmail: normalizedLeaders.assignedEmail,
+            assignedName: normalizedLeaders.assignedName,
+            assignedUserIds: normalizedLeaders.assignedUserIds,
+            assignedEmails: normalizedLeaders.assignedEmails,
+            assignedNames: normalizedLeaders.assignedNames,
             pinHash,
             hasPin: Boolean(pinHash),
             active: true,
@@ -683,12 +761,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           lat: typeof pdvFormLat === 'number' ? pdvFormLat : undefined,
           lng: typeof pdvFormLng === 'number' ? pdvFormLng : undefined,
           tieneParque: pdvFormParque,
-          assignedUserId: matchedMember?.uid || (!isSupervisorOrAbove ? currentUserId : ''),
-          assignedEmail: emailLower,
-          assignedName:
-            matchedMember?.displayName ||
-            (!isSupervisorOrAbove ? currentUserName : '') ||
-            (emailLower ? emailLower.split('@')[0] : ''),
+          assignedUserId: normalizedLeaders.assignedUserId,
+          assignedEmail: normalizedLeaders.assignedEmail,
+          assignedName: normalizedLeaders.assignedName,
+          assignedUserIds: normalizedLeaders.assignedUserIds,
+          assignedEmails: normalizedLeaders.assignedEmails,
+          assignedNames: normalizedLeaders.assignedNames,
           pinHash,
           hasPin: Boolean(pinHash),
           active: true,
@@ -811,6 +889,20 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           const cleanCode = r.codigoPdv.trim().toUpperCase();
           const prev = nextMap.get(cleanCode);
           const pinHash = r.rawPin ? await hashAlbumPin(r.rawPin) : prev?.pinHash || '';
+          const rowEmails =
+            Array.isArray(r.assignedEmails) && r.assignedEmails.length > 0
+              ? r.assignedEmails
+              : r.assignedEmail
+              ? [r.assignedEmail]
+              : [];
+          const normalized = normalizeAlbumLeadersList(
+            rowEmails.length > 0
+              ? rowEmails.map((em) => ({email: em, name: ''}))
+              : prev
+              ? getPdvAssignedLeaders(prev, members)
+              : [],
+            members,
+          );
           nextMap.set(cleanCode, {
             id: prev?.id || makeAlbumSafeId('pdv'),
             teamId: activeTeam?.id || 'local_team',
@@ -820,11 +912,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             ciudad: r.ciudad,
             direccionOficial: r.direccionOficial,
             tieneParque: r.tieneParque,
-            assignedUserId: prev?.assignedUserId || '',
-            assignedEmail: r.assignedEmail || prev?.assignedEmail || '',
-            assignedName: r.assignedEmail
-              ? r.assignedEmail.split('@')[0]
-              : prev?.assignedName || '',
+            assignedUserId: normalized.assignedUserId,
+            assignedEmail: normalized.assignedEmail,
+            assignedName: normalized.assignedName,
+            assignedUserIds: normalized.assignedUserIds,
+            assignedEmails: normalized.assignedEmails,
+            assignedNames: normalized.assignedNames,
             pinHash,
             hasPin: Boolean(pinHash),
             active: true,
@@ -850,8 +943,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           const count = await seedCostaSurStarterPdvsToFirestore(activeTeam.id, currentUserId);
           onNotify(
             silentIfDone
-              ? `Tus ${count} tiendas de Costa Sur (Popsy, Juan Valdez y Popsy + Kokoriko) se cargaron automáticamente.`
-              : `Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Popsy + Kokoriko).`,
+              ? `Tus ${count} tiendas de Costa Sur (Popsy, Juan Valdez y Popsy + Cookie Jaar) se cargaron automáticamente.`
+              : `Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Popsy + Cookie Jaar).`,
           );
         } else {
           const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
@@ -1022,6 +1115,28 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
         authorName: currentUserName || 'Líder de Punto',
         assignedEmail: reviewDraft.pdv.assignedEmail || currentUserEmail.toLowerCase(),
         assignedUserId: reviewDraft.pdv.assignedUserId || currentUserId,
+        assignedEmails: Array.from(
+          new Set(
+            [
+              ...(reviewDraft.pdv.assignedEmails || []),
+              reviewDraft.pdv.assignedEmail || '',
+              currentUserEmail.toLowerCase(),
+            ]
+              .map((v) => v.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        ),
+        assignedUserIds: Array.from(
+          new Set(
+            [
+              ...(reviewDraft.pdv.assignedUserIds || []),
+              reviewDraft.pdv.assignedUserId || '',
+              currentUserId,
+            ]
+              .map((v) => v.trim())
+              .filter(Boolean),
+          ),
+        ),
         fechaSubidaIso: new Date().toISOString(),
       };
 
@@ -1062,6 +1177,20 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
         authorName: currentUserName || 'Líder de Punto',
         assignedEmail: pdv.assignedEmail || currentUserEmail.toLowerCase(),
         assignedUserId: pdv.assignedUserId || currentUserId,
+        assignedEmails: Array.from(
+          new Set(
+            [...(pdv.assignedEmails || []), pdv.assignedEmail || '', currentUserEmail.toLowerCase()]
+              .map((v) => v.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        ),
+        assignedUserIds: Array.from(
+          new Set(
+            [...(pdv.assignedUserIds || []), pdv.assignedUserId || '', currentUserId]
+              .map((v) => v.trim())
+              .filter(Boolean),
+          ),
+        ),
         fechaSubidaIso: new Date().toISOString(),
       };
 
@@ -1451,7 +1580,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   // ============================================================================
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center bg-[#F4F6F9] p-6">
+      <div className="h-full flex items-center justify-center bg-[#F2F2F7] p-6">
         <div className="text-center space-y-2.5">
           <Loader2
             className="w-8 h-8 animate-spin mx-auto"
@@ -1474,7 +1603,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
     if (needsPinUnlock) {
       return (
-        <div className="max-w-md mx-auto mt-6 bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+        <div className="max-w-md mx-auto mt-6 ios-grouped-card p-6 space-y-5">
           <div className="flex items-center gap-3">
             <div
               className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
@@ -1556,7 +1685,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
     return (
       <div className="space-y-4">
         {/* Store Header Bar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div className="ios-grouped-card p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
               {(isSupervisorOrAbove || pdvs.length > 1) && (
@@ -1587,11 +1716,18 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                   {pdv.nombrePdv}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {pdv.direccionOficial
-                    ? pdv.direccionOficial
-                    : pdv.assignedEmail
-                    ? `Responsable: ${pdv.assignedName || pdv.assignedEmail}`
-                    : 'Punto de venta activo'}
+                  {(() => {
+                    const leaders = getPdvAssignedLeaders(pdv, members);
+                    const leadersLabel = leaders.map((l) => l.name || l.email).join(', ');
+                    if (pdv.direccionOficial && leadersLabel) {
+                      return `${pdv.direccionOficial} · ${leadersLabel}`;
+                    }
+                    if (pdv.direccionOficial) return pdv.direccionOficial;
+                    if (leadersLabel) {
+                      return `${leaders.length > 1 ? 'Encargados' : 'Responsable'}: ${leadersLabel}`;
+                    }
+                    return 'Punto de venta activo';
+                  })()}
                 </p>
               </div>
             </div>
@@ -1727,7 +1863,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             return (
               <div
                 key={slot.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                className="ios-grouped-card p-4 flex flex-col justify-between gap-3"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -1861,7 +1997,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
   // MAIN RENDER
   // ============================================================================
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7] p-4 sm:p-6">
       <input
         ref={fileInputRef}
         type="file"
@@ -1920,7 +2056,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
         {/* CASE A: STORE LEADER (NON-SUPERVISOR OR LEADER PROFILE MODE) */}
         {!isSupervisorOrAbove ? (
           pdvs.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
+            <div className="ios-grouped-card p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
               <div
                 className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
                 style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
@@ -1997,7 +2133,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       key={pdv.id}
                       type="button"
                       onClick={() => setSelectedPdvId(pdv.id)}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 text-left hover:border-slate-300 transition-colors cursor-pointer space-y-2"
+                      className="ios-grouped-card p-4 text-left hover:border-slate-300 transition-colors cursor-pointer space-y-2"
                     >
                       <div className="flex items-center justify-between text-xs text-slate-500">
                         <span className="font-bold" style={{color: brand.textHex}}>
@@ -2023,9 +2159,9 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
           renderStoreWorkspace(selectedPdv)
         ) : (
           <div className="space-y-5">
-            {/* Admin Segmented Navigation */}
+            {/* Admin Apple iOS UISegmentedControl Navigation */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+              <div className="inline-flex ios-segmented-light overflow-x-auto max-w-full">
                 {(
                   [
                     {id: 'stores', label: `Tiendas (${pdvs.length})`, icon: Store},
@@ -2041,12 +2177,16 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => setAdminTab(t.id)}
-                      style={active ? {background: uiTheme.activeBg} : undefined}
-                      className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'ios-segmented-thumb-light'
+                          : 'text-slate-600 hover:text-slate-900 rounded-[10px]'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon
+                        className="w-3.5 h-3.5"
+                        style={active ? {color: uiTheme.primary} : undefined}
+                      />
                       <span>{t.label}</span>
                     </button>
                   );
@@ -2070,14 +2210,14 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             {adminTab === 'stores' && (
               <>
                 {pdvs.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+                  <div className="ios-grouped-card p-6 sm:p-8 space-y-6">
                     <div className="max-w-xl space-y-1.5">
                       <h2 className="text-lg font-extrabold text-slate-900">
                         Activa los puntos de venta de tu equipo
                       </h2>
                       <p className="text-sm text-slate-600 leading-relaxed">
                         Unidades de negocio disponibles: <strong>Popsy</strong>,{' '}
-                        <strong>Juan Valdez</strong> y <strong>Popsy + Kokoriko</strong>. Comienza
+                        <strong>Juan Valdez</strong> y <strong>Popsy + Cookie Jaar</strong>. Comienza
                         creando tus tiendas o precargando la base Costa Sur:
                       </p>
                     </div>
@@ -2090,8 +2230,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                             1. Crear tienda manual
                           </h3>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Agrega cada punto eligiendo marca, ciudad, GPS y asignando el correo
-                            del líder.
+                            Agrega cada punto eligiendo marca, ciudad, GPS y asignando uno o varios
+                            líderes del equipo.
                           </p>
                         </div>
                         <button
@@ -2111,8 +2251,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                             2. Cargar base Costa Sur
                           </h3>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            Precarga 12 puntos base de Popsy, Juan Valdez y Popsy + Kokoriko listos
-                            para asignar correos.
+                            Precarga 12 puntos base de Popsy, Juan Valdez y Popsy + Cookie Jaar listos
+                            para asignar encargados.
                           </p>
                         </div>
                         <button
@@ -2153,25 +2293,25 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                   <div className="space-y-4">
                     {/* KPI Summary Bar */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                      <div className="ios-grouped-card p-4">
                         <p className="text-xs text-slate-500">Tiendas activas</p>
                         <p className="text-2xl font-extrabold text-slate-900 font-mono-tabular mt-1">
                           {pdvs.length}
                         </p>
                       </div>
-                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                      <div className="ios-grouped-card p-4">
                         <p className="text-xs text-slate-500">Fotos del mes</p>
                         <p className="text-2xl font-extrabold text-slate-900 font-mono-tabular mt-1">
                           {stats.total}
                         </p>
                       </div>
-                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                      <div className="ios-grouped-card p-4">
                         <p className="text-xs text-slate-500">Aprobadas</p>
                         <p className="text-2xl font-extrabold text-emerald-700 font-mono-tabular mt-1">
                           {stats.approved}
                         </p>
                       </div>
-                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                      <div className="ios-grouped-card p-4">
                         <p className="text-xs text-slate-500">Por revisar</p>
                         <p className="text-2xl font-extrabold text-amber-700 font-mono-tabular mt-1">
                           {stats.pending}
@@ -2187,7 +2327,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                             {id: 'ALL', label: 'Todas'},
                             {id: 'POPSY', label: 'Popsy'},
                             {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
-                            {id: 'POPSY_KOKORIKO', label: 'Popsy + Kokoriko'},
+                            {id: 'POPSY_KOKORIKO', label: 'Popsy + Cookie Jaar'},
                           ] as const
                         ).map((b) => {
                           const active = brandFilter === b.id;
@@ -2215,7 +2355,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                           type="text"
                           value={storeSearch}
                           onChange={(e) => setStoreSearch(e.target.value)}
-                          placeholder="Buscar tienda, ciudad o correo..."
+                          placeholder="Buscar tienda, ciudad o encargado..."
                           className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 focus:outline-none focus:border-slate-900"
                         />
                       </div>
@@ -2230,11 +2370,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         const pending = pdvPhotos.filter((p) => p.estado === 'PENDIENTE').length;
                         const totalSlots = Math.max(1, config.slots.length);
                         const hasCoords = typeof pdv.lat === 'number' && typeof pdv.lng === 'number';
+                        const pdvLeaders = getPdvAssignedLeaders(pdv, members);
 
                         return (
                           <div
                             key={pdv.id}
-                            className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
+                            className="ios-grouped-card p-4 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
                           >
                             <div className="space-y-2">
                               <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
@@ -2259,7 +2400,9 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                                 </h3>
                                 <p className="text-xs text-slate-500 truncate mt-0.5">
                                   {pdv.ciudad || 'Sin ciudad'}
-                                  {pdv.assignedEmail ? ` · ${pdv.assignedEmail}` : ' · Sin asignar'}
+                                  {pdvLeaders.length > 0
+                                    ? ` · ${pdvLeaders.map((l) => l.name || l.email).join(', ')}`
+                                    : ' · Sin asignar'}
                                 </p>
                               </div>
 
@@ -2333,7 +2476,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             {adminTab === 'review' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                  <div className="inline-flex ios-segmented-light overflow-x-auto max-w-full">
                     {(
                       [
                         {id: 'ALL', label: `Todas (${photos.length})`},
@@ -2346,12 +2489,9 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         key={f.id}
                         type="button"
                         onClick={() => setReviewStatusFilter(f.id)}
-                        style={
-                          reviewStatusFilter === f.id ? {background: uiTheme.activeBg} : undefined
-                        }
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[34px] px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                           reviewStatusFilter === f.id
-                            ? 'text-white'
+                            ? 'ios-segmented-thumb-light'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -2360,22 +2500,22 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     ))}
                   </div>
 
-                  <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                  <div className="inline-flex ios-segmented-light overflow-x-auto max-w-full">
                     {(
                       [
                         {id: 'ALL', label: 'Todas'},
                         {id: 'POPSY', label: 'Popsy'},
                         {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
-                        {id: 'POPSY_KOKORIKO', label: 'Popsy + Kokoriko'},
+                        {id: 'POPSY_KOKORIKO', label: 'Popsy + Cookie Jaar'},
                       ] as const
                     ).map((b) => (
                       <button
                         key={b.id}
                         type="button"
                         onClick={() => setBrandFilter(b.id)}
-                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[34px] px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                           brandFilter === b.id
-                            ? 'bg-slate-900 text-white'
+                            ? 'ios-segmented-thumb-light'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -2386,7 +2526,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </div>
 
                 {filteredReviewPhotos.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                  <div className="ios-grouped-card p-8 text-center text-sm text-slate-500">
                     No hay evidencias en este filtro para {formatAlbumPeriodoEs(periodo)}.
                   </div>
                 ) : (
@@ -2397,7 +2537,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       return (
                         <div
                           key={ph.id}
-                          className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between"
+                          className="ios-grouped-card overflow-hidden flex flex-col justify-between"
                         >
                           {ph.thumbnailDataUrl ? (
                             <button
@@ -2478,7 +2618,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             {adminTab === 'export' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div className="ios-grouped-card p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
                         Presentación de Cierre y Respaldo en Drive
@@ -2562,7 +2702,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                   </div>
 
                   {/* Emission Audit History */}
-                  <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div className="ios-grouped-card p-5 space-y-4">
                     <h2 className="text-base font-bold text-slate-900">
                       Historial de Cierres Emitidos ({emissions.length})
                     </h2>
@@ -2605,7 +2745,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </div>
 
                 {/* Closing / Download notes cleanly at the bottom */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 text-xs text-slate-500 space-y-1">
+                <div className="ios-grouped-card p-4 text-xs text-slate-500 space-y-1">
                   <p className="font-bold text-slate-700">Notas de descarga y respaldo</p>
                   <p>
                     Las presentaciones PowerPoint (.pptx) y las fotos se organizan automáticamente
@@ -2623,7 +2763,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
             {adminTab === 'templates' && (
               <div className="space-y-5">
                 {/* Section 1: Excel Store Template Generator & Bulk Importer */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                <div className="ios-grouped-card p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -2631,7 +2771,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         <span>Generar Plantilla Excel de Tiendas</span>
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Genera la plantilla lista para Popsy, Juan Valdez y Popsy + Kokoriko,
+                        Genera la plantilla lista para Popsy, Juan Valdez y Popsy + Cookie Jaar,
                         exporta tu directorio actual o sube un Excel para actualizar hasta 150
                         puntos.
                       </p>
@@ -2702,7 +2842,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </div>
 
                 {/* Section 2: Editable Photo Slots Template */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+                <div className="ios-grouped-card p-5 space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -2857,7 +2997,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </div>
 
                 {/* Section 3 (AT THE VERY BOTTOM): Download & Filling Instructions */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                <div className="ios-grouped-card p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900">
                       Instrucciones de descarga y llenado de la plantilla Excel
@@ -2882,13 +3022,13 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       En la columna <strong>Marca</strong> usa{' '}
                       <span className="font-mono-tabular text-slate-800">POPSY</span>,{' '}
                       <span className="font-mono-tabular text-slate-800">JUAN_VALDEZ</span> o{' '}
-                      <span className="font-mono-tabular text-slate-800">POPSY_KOKORIKO</span>{' '}
-                      (Popsy + Kokoriko es una sola unidad de negocio).
+                      <span className="font-mono-tabular text-slate-800">POPSY_COOKIE_JAAR</span>{' '}
+                      (Popsy + Cookie Jaar es una sola unidad de negocio).
                     </li>
                     <li>
-                      Asigna el <strong>Correo_Lider</strong> de Google para que cada líder vea
-                      únicamente su tienda. El campo <strong>PIN_Opcional</strong> puede quedar en
-                      blanco para acceso directo.
+                      Asigna uno o varios <strong>Correo_Lider</strong> de Google separados por coma
+                      para que cada encargado vea únicamente su tienda asignada. El campo{' '}
+                      <strong>PIN_Opcional</strong> puede quedar en blanco para acceso directo.
                     </li>
                     <li>
                       Opcionalmente agrega <strong>Latitud</strong> y <strong>Longitud</strong>{' '}
@@ -2903,7 +3043,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
         {/* Local Mode Gentle Sync Prompt — Placed cleanly at the bottom so stores & photos lead */}
         {!isCloudTeam && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="ios-grouped-card p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-800">
                 Guardado local en este dispositivo
@@ -2930,16 +3070,16 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: CREATE / EDIT STORE (PDV)                                      */}
       {/* ===================================================================== */}
       {pdvModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
                 {editingPdv ? 'Editar Punto de Venta' : 'Nuevo Punto de Venta'}
               </h3>
               <button
                 type="button"
                 onClick={() => setPdvModalOpen(false)}
-                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2947,10 +3087,10 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Unidad de negocio
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="ios-segmented-light grid grid-cols-3 gap-1">
                   {SELECTABLE_ALBUM_MARCAS.map((m) => {
                     const meta = getAlbumBrandMeta(m);
                     const active = pdvFormMarca === m;
@@ -2961,13 +3101,13 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                         onClick={() => setPdvFormMarca(m)}
                         style={
                           active
-                            ? {backgroundColor: meta.colorHex, borderColor: meta.colorHex}
+                            ? {backgroundColor: meta.colorHex, color: '#ffffff'}
                             : undefined
                         }
-                        className={`min-h-[42px] px-2 rounded-xl border text-xs font-bold cursor-pointer leading-tight ${
+                        className={`min-h-[38px] px-2 rounded-[10px] text-xs font-semibold cursor-pointer leading-tight ${
                           active
-                            ? 'text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            ? 'shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {meta.label}
@@ -2988,7 +3128,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       pdvFormMarca === 'JUAN_VALDEZ'
                         ? 'JV-01'
                         : pdvFormMarca === 'POPSY_KOKORIKO'
-                        ? 'PK-01'
+                        ? 'PCJ-01'
                         : 'PY-01'
                     }
                     className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-mono-tabular focus:outline-none focus:border-slate-900"
@@ -3063,46 +3203,117 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 </button>
               </div>
 
-              {/* Assign Store Leader by Team Member or Email (Admin only) */}
+              {/* Assign Multiple Store Leaders / Encargados from Active Team or Google Email (Admin only) */}
               {isSupervisorOrAbove && (
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                  <label className="block text-xs font-bold text-slate-800">
-                    Líder asignado (correo Google)
-                  </label>
-                  {members.length > 0 && (
-                    <select
-                      value={
-                        members.some(
-                          (m) => (m.email || '').toLowerCase() === pdvFormEmail.toLowerCase(),
-                        )
-                          ? pdvFormEmail.toLowerCase()
-                          : ''
-                      }
-                      onChange={(e) => {
-                        if (e.target.value) setPdvFormEmail(e.target.value);
-                      }}
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
-                    >
-                      <option value="">Elegir de los integrantes del equipo...</option>
-                      {members.map((m) => (
-                        <option key={m.uid} value={(m.email || '').toLowerCase()}>
-                          {m.displayName} {m.email ? `(${m.email})` : ''}
-                        </option>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-slate-800">
+                      Líderes o encargados asignados ({pdvFormLeaders.length})
+                    </label>
+                    {activeTeam && (
+                      <span className="text-[11px] font-semibold text-slate-500 truncate max-w-[180px]">
+                        Equipo: {activeTeam.name}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Assigned leaders list */}
+                  {pdvFormLeaders.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {pdvFormLeaders.map((leader) => (
+                        <div
+                          key={leader.email || leader.uid}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {leader.name || leader.email}
+                            </p>
+                            {leader.email && leader.name !== leader.email && (
+                              <p className="text-[11px] text-slate-500 truncate">{leader.email}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveLeaderFromForm(leader)}
+                            aria-label="Quitar encargado"
+                            className="w-7 h-7 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       ))}
-                    </select>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Aún no hay encargados asignados a este punto de venta.
+                    </p>
                   )}
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      value={pdvFormEmail}
-                      onChange={(e) => setPdvFormEmail(e.target.value)}
-                      placeholder="correo.lider@gmail.com"
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:outline-none focus:border-slate-900"
+
+                  {/* Add from active team members */}
+                  {members.length > 0 && (
+                    <IosSelect
+                      value=""
+                      searchable={members.length > 5}
+                      menuTitle="Integrantes del equipo activo"
+                      placeholder="+ Agregar integrante del equipo activo..."
+                      options={members
+                        .filter(
+                          (m) =>
+                            !pdvFormLeaders.some(
+                              (l) =>
+                                l.uid === m.uid ||
+                                (m.email &&
+                                  l.email &&
+                                  l.email.toLowerCase() === m.email.toLowerCase()),
+                            ),
+                        )
+                        .map((m) => ({
+                          value: m.uid,
+                          label: m.displayName,
+                          subtitle: m.email || undefined,
+                        }))}
+                      onChange={(uid) => {
+                        if (uid) handleAddMemberLeaderToForm(uid);
+                      }}
+                      className="w-full"
                     />
+                  )}
+
+                  {/* Or add another Google email directly */}
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        value={pdvFormEmailInput}
+                        onChange={(e) => setPdvFormEmailInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddManualEmailLeaderToForm();
+                          }
+                        }}
+                        placeholder="Agregar otro correo Google..."
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddManualEmailLeaderToForm}
+                      style={{
+                        borderColor: uiTheme.softBorder,
+                        backgroundColor: uiTheme.softBg,
+                        color: uiTheme.textOnLight,
+                      }}
+                      className="h-10 px-3 rounded-xl border text-xs font-bold shrink-0 cursor-pointer"
+                    >
+                      + Agregar
+                    </button>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Quien ingrese con este correo solo verá esta tienda asignada.
+                    Todos los líderes y encargados agregados aquí podrán ingresar y subir fotos
+                    únicamente a esta tienda (según el equipo activo).
                   </p>
                 </div>
               )}
@@ -3125,29 +3336,29 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                     className="w-full h-10 rounded-xl border border-slate-200 px-3 text-sm font-mono-tabular focus:outline-none focus:border-slate-900"
                   />
                 </div>
-                <div className="space-y-1.5 pt-4">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
+                <div className="space-y-2.5 pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">Tiene parque infantil</span>
+                    <IosSwitch
                       checked={pdvFormParque}
-                      onChange={(e) => setPdvFormParque(e.target.checked)}
-                      className="w-4 h-4 accent-teal-700"
+                      onChange={setPdvFormParque}
+                      ariaLabel="Tiene parque infantil"
                     />
-                    <span>Tiene parque infantil</span>
-                  </label>
+                  </div>
                   {editingPdv?.hasPin && (
-                    <label className="flex items-center gap-2 text-xs font-semibold text-red-700 cursor-pointer">
-                      <input
-                        type="checkbox"
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#FF3B30]">
+                        Quitar PIN (acceso directo)
+                      </span>
+                      <IosSwitch
                         checked={pdvFormClearPin}
-                        onChange={(e) => {
-                          setPdvFormClearPin(e.target.checked);
-                          if (e.target.checked) setPdvFormPin('');
+                        onChange={(checked) => {
+                          setPdvFormClearPin(checked);
+                          if (checked) setPdvFormPin('');
                         }}
-                        className="w-4 h-4 accent-red-600"
+                        ariaLabel="Quitar PIN"
                       />
-                      <span>Quitar PIN (acceso directo)</span>
-                    </label>
+                    </div>
                   )}
                 </div>
               </div>
@@ -3157,7 +3368,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPdvModalOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3165,8 +3376,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={savingPdv || !pdvFormName.trim()}
                 onClick={handleSavePdvForm}
-                style={{background: uiTheme.activeBg}}
-                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {savingPdv ? 'Guardando...' : 'Guardar tienda'}
               </button>
@@ -3179,11 +3389,11 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: EXCEL IMPORT PREVIEW                                           */}
       {/* ===================================================================== */}
       {excelPreviewRows && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
                   Vista previa de importación ({excelPreviewRows.length} tiendas)
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -3193,7 +3403,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               <button
                 type="button"
                 onClick={() => setExcelPreviewRows(null)}
-                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3224,7 +3434,9 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                       <td className="py-2 px-2 font-semibold text-slate-900">{r.nombrePdv}</td>
                       <td className="py-2 px-2 text-slate-600">{r.ciudad || '--'}</td>
                       <td className="py-2 px-2 font-mono-tabular text-slate-600">
-                        {r.assignedEmail || 'Sin asignar'}
+                        {r.assignedEmails && r.assignedEmails.length > 0
+                          ? r.assignedEmails.join(', ')
+                          : r.assignedEmail || 'Sin asignar'}
                       </td>
                       <td className="py-2 px-2 text-slate-600">
                         {r.rawPin ? 'Con PIN' : 'Libre'}
@@ -3235,12 +3447,12 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               </table>
             </div>
 
-            <div className="px-5 py-4 border-t border-slate-100 flex gap-2 justify-end">
+            <div className="px-5 py-4 border-t border-black/[0.06] flex gap-2 justify-end">
               <button
                 type="button"
                 disabled={importingExcel}
                 onClick={() => setExcelPreviewRows(null)}
-                className="min-h-[42px] px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="min-h-[40px] px-4 rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3248,8 +3460,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={importingExcel}
                 onClick={handleConfirmExcelImport}
-                style={{background: uiTheme.activeBg}}
-                className="min-h-[42px] px-5 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                className="min-h-[40px] px-5 rounded-full gc-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {importingExcel
                   ? 'Importando...'
@@ -3264,21 +3475,21 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: REVIEW PHOTO BEFORE SAVING (ROTATE / BRIGHTNESS / NOTE)        */}
       {/* ===================================================================== */}
       {reviewDraft && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-500 truncate">
                   {reviewDraft.pdv.nombrePdv}
                 </p>
-                <h3 className="text-base font-extrabold text-slate-900 truncate">
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight truncate">
                   {reviewDraft.ranura}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setReviewDraft(null)}
-                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3352,7 +3563,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={savingPhoto}
                 onClick={() => setReviewDraft(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3360,8 +3571,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={savingPhoto}
                 onClick={handleSaveDraftPhoto}
-                style={{background: uiTheme.activeBg}}
-                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {savingPhoto ? 'Guardando...' : 'Guardar evidencia'}
               </button>
@@ -3374,8 +3584,8 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: INSPECT PHOTO + ADMIN APPROVE / RETURN                         */}
       {/* ===================================================================== */}
       {inspectPhoto && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92dvh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-xl w-full max-h-[92dvh] overflow-y-auto p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-500">
@@ -3393,7 +3603,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               <button
                 type="button"
                 onClick={() => setInspectPhoto(null)}
-                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3491,17 +3701,17 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: OPTIONAL PIN CONFIG (FOR STORE LEADER OR ADMIN)                */}
       {/* ===================================================================== */}
       {pinConfigModalPdv && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-sm w-full p-5 space-y-4">
             <div className="flex items-center gap-3">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+                className="w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-white"
+                style={{background: uiTheme.activeBg}}
               >
                 <KeyRound className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                <h3 className="text-[15px] font-bold text-slate-900 truncate">
                   PIN opcional · {pinConfigModalPdv.nombrePdv}
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -3518,7 +3728,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               value={newPinDraft}
               onChange={(e) => setNewPinDraft(e.target.value)}
               placeholder="Nuevo PIN (4 a 6 dígitos)"
-              className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-center font-mono-tabular tracking-[0.3em] focus:outline-none focus:border-slate-900"
+              className="w-full h-11 ios-input px-3.5 text-center font-mono-tabular tracking-[0.3em]"
             />
 
             <div className="flex flex-col gap-2">
@@ -3526,8 +3736,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={savingPin || newPinDraft.trim().length < 4}
                 onClick={() => handleSaveOptionalPin(false)}
-                style={{background: uiTheme.activeBg}}
-                className="w-full min-h-[42px] rounded-xl text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                className="w-full min-h-[42px] rounded-full gc-btn-primary text-xs font-semibold disabled:opacity-40 cursor-pointer"
               >
                 {savingPin ? 'Guardando...' : 'Guardar PIN opcional'}
               </button>
@@ -3536,7 +3745,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                   type="button"
                   disabled={savingPin}
                   onClick={() => handleSaveOptionalPin(true)}
-                  className="w-full min-h-[40px] rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold cursor-pointer"
+                  className="w-full min-h-[40px] rounded-full bg-[#FF3B30]/[0.1] hover:bg-[#FF3B30]/[0.16] text-[#FF3B30] text-xs font-semibold cursor-pointer"
                 >
                   Quitar PIN (dejar libre con mi correo)
                 </button>
@@ -3544,7 +3753,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPinConfigModalPdv(null)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="w-full min-h-[40px] rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3557,17 +3766,17 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* MODAL: MANDATORY GOOGLE DRIVE WRITE CONFIRMATION                      */}
       {/* ===================================================================== */}
       {driveConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-md w-full p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+                className="w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-white"
+                style={{background: uiTheme.activeBg}}
               >
                 <CloudUpload className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">{driveConfirm.title}</h3>
+                <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">{driveConfirm.title}</h3>
                 <p className="text-xs text-slate-600 mt-1">
                   Carpeta destino en tu Google Drive:{' '}
                   <strong>{driveConfirm.folderLabel}</strong>
@@ -3575,7 +3784,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
               </div>
             </div>
 
-            <ul className="max-h-36 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
+            <ul className="max-h-36 overflow-y-auto rounded-[14px] bg-[#F2F2F7] border border-black/[0.06] p-3 text-xs text-slate-700 space-y-1">
               {driveConfirm.itemsSummary.map((line, i) => (
                 <li key={i} className="truncate">
                   • {line}
@@ -3588,7 +3797,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={driveBusy}
                 onClick={() => setDriveConfirm(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -3596,8 +3805,7 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
                 type="button"
                 disabled={driveBusy}
                 onClick={executeConfirmedDriveAction}
-                style={{background: uiTheme.activeBg}}
-                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {driveBusy ? 'Subiendo...' : 'Confirmar y subir'}
               </button>
@@ -3610,25 +3818,25 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       {/* CENTERED DELETE CONFIRMATION MODALS                                   */}
       {/* ===================================================================== */}
       {deletePdvConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">¿Eliminar punto de venta?</h3>
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-sm w-full p-6 space-y-4 text-center">
+            <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">¿Eliminar punto de venta?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Se eliminará <strong>{deletePdvConfirm.nombrePdv}</strong> ({deletePdvConfirm.codigoPdv}
               ) del directorio del equipo. Esta acción no se puede deshacer.
             </p>
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletePdvConfirm(null)}
-                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeletePdv}
-                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-full bg-[#FF3B30] hover:bg-[#e03228] text-white text-xs font-semibold cursor-pointer"
               >
                 Eliminar tienda
               </button>
@@ -3638,25 +3846,25 @@ export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
       )}
 
       {deletePhotoConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">¿Eliminar esta evidencia?</h3>
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-sm w-full p-6 space-y-4 text-center">
+            <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">¿Eliminar esta evidencia?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Se borrará la foto de <strong>{deletePhotoConfirm.ranura}</strong> (
               {deletePhotoConfirm.nombrePdv}).
             </p>
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setDeletePhotoConfirm(null)}
-                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-full ios-bar-btn-light text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeletePhoto}
-                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-full bg-[#FF3B30] hover:bg-[#e03228] text-white text-xs font-semibold cursor-pointer"
               >
                 Eliminar foto
               </button>

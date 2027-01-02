@@ -8,12 +8,17 @@ import {
   useMap,
 } from '@vis.gl/react-google-maps';
 import {
+  AlertCircle,
   BookOpen,
+  Calendar,
   Camera,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
+  Clock,
   CloudUpload,
   Copy,
   Download,
@@ -28,10 +33,14 @@ import {
   Lock,
   Mail,
   Map as MapIcon,
+  MessageSquare,
   MoreVertical,
   Pencil,
+  Play,
   PlusCircle,
+  RotateCcw,
   Search,
+  Send,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -39,6 +48,7 @@ import {
   Table2,
   Trash2,
   Upload,
+  UserMinus,
   UserPlus,
   Users,
   Video,
@@ -51,7 +61,11 @@ import type {
   KmlOverlayLayer,
   Project,
   TeamMember,
+  TeamMessage,
   TeamRole,
+  TeamTask,
+  TeamTaskPriority,
+  TeamTaskStatus,
   Teamspace,
 } from '../types/geocam';
 import {exportExcelWorkbook, parseKmlText} from '../lib/exporters';
@@ -63,16 +77,30 @@ import {
 } from '../lib/deviceMedia';
 import {getPublicAppUrl} from '../lib/otaUpdater';
 import {getUiTheme, pushGeoCamBackGuard, type UiThemePreset} from '../lib/uiTheme';
+import {IosSelect, IosSwitch} from './IosSelect';
 import {
   ALBUM_BRAND_META,
-  assignAlbumPdvLeaderDoc,
+  getPdvAssignedLeaders,
+  isMemberAssignedToPdv,
   loadLocalNativeAlbumState,
+  normalizeAlbumLeadersList,
   saveLocalNativeAlbumState,
   subscribeTeamAlbumPdvs,
+  updateAlbumPdvLeadersDoc,
 } from '../lib/nativeAlbumEngine';
+import {
+  createTeamTask,
+  deleteTeamMessage,
+  deleteTeamTask,
+  sendTeamMessage,
+  subscribeTeamMessages,
+  subscribeTeamTasks,
+  updateTeamTaskStatus,
+} from '../lib/firebase';
 
 interface TeamspaceViewProps {
   uiThemePreset?: UiThemePreset;
+  initialTab?: 'gallery' | 'map' | 'sheet' | 'team';
   user?: User | null;
   activeTeam: Teamspace | null;
   members: TeamMember[];
@@ -80,6 +108,7 @@ interface TeamspaceViewProps {
   captures: FieldCapture[];
   attendance: AttendanceLog[];
   currentUserId: string;
+  currentUserName?: string;
   currentUserEmail?: string;
   checklistsCount?: number;
   kmlLayers: KmlOverlayLayer[];
@@ -102,6 +131,12 @@ interface TeamspaceViewProps {
   onCreateTeam: (name: string, companyName: string) => Promise<void>;
   onJoinTeam: (code: string) => Promise<boolean>;
   onUpdateMemberRole: (memberId: string, role: TeamRole) => Promise<void>;
+  onAddMember: (input: {
+    displayName: string;
+    email?: string;
+    role: Exclude<TeamRole, 'owner'>;
+  }) => Promise<TeamMember | null>;
+  onRemoveMember: (memberId: string) => Promise<void>;
   onAnnotateCapture: (capture: FieldCapture, imageUrl: string) => void;
   onVerifyCapture: (capture: FieldCapture) => void;
   onUploadCaptureToDrive: (capture: FieldCapture) => void;
@@ -192,6 +227,7 @@ const KmlVectorOverlays: React.FC<{layers: KmlOverlayLayer[]}> = ({layers}) => {
 
 export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   uiThemePreset,
+  initialTab,
   user = null,
   activeTeam,
   members,
@@ -199,6 +235,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   captures,
   attendance,
   currentUserId,
+  currentUserName = '',
   currentUserEmail = '',
   checklistsCount = 0,
   kmlLayers,
@@ -212,6 +249,8 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   onCreateTeam,
   onJoinTeam,
   onUpdateMemberRole,
+  onAddMember,
+  onRemoveMember,
   onAnnotateCapture,
   onVerifyCapture,
   onUploadCaptureToDrive,
@@ -224,7 +263,11 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   onNotify,
 }) => {
   const uiTheme = getUiTheme(uiThemePreset);
-  const [tab, setTab] = useState<'gallery' | 'map' | 'sheet' | 'team'>('gallery');
+  const [tab, setTab] = useState<'gallery' | 'map' | 'sheet' | 'team'>(initialTab || 'gallery');
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -283,9 +326,52 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   const [assigningPdvId, setAssigningPdvId] = useState<string | null>(null);
   const [storeSearchQuery, setStoreSearchQuery] = useState('');
 
+  // Team Hub sub-navigation: Equipo y Puntos | Tareas y Funciones | Chat del Equipo
+  const [teamSubTab, setTeamSubTab] = useState<'members' | 'tasks' | 'chat'>('members');
+
+  // Direct Member Management (Add / Remove)
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [newMemberRole, setNewMemberRole] = useState<Exclude<TeamRole, 'owner'>>('field_tech');
+  const [newMemberPdvId, setNewMemberPdvId] = useState('');
+  const [addingMemberBusy, setAddingMemberBusy] = useState(false);
+  const [memberToDelete, setMemberToDelete] = useState<TeamMember | null>(null);
+  const [removingMemberBusy, setRemovingMemberBusy] = useState(false);
+
+  // Team Tasks / Functions per Store
+  const [teamTasks, setTeamTasks] = useState<TeamTask[]>([]);
+  const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | TeamTaskStatus>('all');
+  const [taskMemberFilter, setTaskMemberFilter] = useState<string>('all');
+  const [taskTitleDraft, setTaskTitleDraft] = useState('');
+  const [taskDescDraft, setTaskDescDraft] = useState('');
+  const [taskAssigneeDraft, setTaskAssigneeDraft] = useState('');
+  const [taskPdvDraft, setTaskPdvDraft] = useState('');
+  const [taskPriorityDraft, setTaskPriorityDraft] = useState<TeamTaskPriority>('normal');
+  const [taskDueDateDraft, setTaskDueDateDraft] = useState('');
+  const [creatingTaskBusy, setCreatingTaskBusy] = useState(false);
+  const [taskToDelete, setTaskToDelete] = useState<TeamTask | null>(null);
+
+  // Team Real-Time Chat & Direct Messages
+  const [teamMessages, setTeamMessages] = useState<TeamMessage[]>([]);
+  const [chatRecipientId, setChatRecipientId] = useState<string>('ALL');
+  const [chatInput, setChatInput] = useState('');
+  const [chatPdvTag, setChatPdvTag] = useState('');
+  const [sendingMsgBusy, setSendingMsgBusy] = useState(false);
+  const chatScrollEndRef = useRef<HTMLDivElement>(null);
+
   const kmlInputRef = useRef<HTMLInputElement>(null);
 
   const currentMember = members.find((m) => m.uid === currentUserId);
+  const currentUserRoleResolved: TeamRole =
+    currentMember?.role ||
+    (activeTeam?.ownerId === currentUserId ? 'owner' : 'field_tech');
+  const resolvedCurrentUserName =
+    currentUserName.trim() ||
+    currentMember?.displayName ||
+    user?.displayName ||
+    currentUserEmail.split('@')[0] ||
+    'Integrante';
   const isAdmin =
     currentMember?.role === 'owner' ||
     currentMember?.role === 'admin' ||
@@ -330,65 +416,416 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
     currentMember?.role,
   ]);
 
-  const handleAssignStoreLeader = async (pdv: AlbumPdvRecord, targetMemberUid: string) => {
-    if (!activeTeam || !isAdmin) return;
-    const member = members.find((m) => m.uid === targetMemberUid) || null;
-    const nextEmail = member?.email?.trim().toLowerCase() || '';
-    const nextName = member?.displayName || '';
+  // Subscribe to Team Tasks (Cloud Firestore real-time or Local Mode storage)
+  useEffect(() => {
+    if (!activeTeam) {
+      setTeamTasks([]);
+      return;
+    }
+    if (isCloudTeam) {
+      const unsub = subscribeTeamTasks(activeTeam.id, (list) => setTeamTasks(list));
+      return () => unsub();
+    }
+    try {
+      const raw = localStorage.getItem(`geocam_local_tasks_${activeTeam.id}`);
+      setTeamTasks(raw ? (JSON.parse(raw) as TeamTask[]) : []);
+    } catch {
+      setTeamTasks([]);
+    }
+    return undefined;
+  }, [activeTeam, isCloudTeam]);
+
+  // Subscribe to Team Messages (Cloud Firestore real-time or Local Mode storage)
+  useEffect(() => {
+    if (!activeTeam) {
+      setTeamMessages([]);
+      return;
+    }
+    if (isCloudTeam) {
+      const unsub = subscribeTeamMessages(activeTeam.id, (list) => setTeamMessages(list));
+      return () => unsub();
+    }
+    try {
+      const raw = localStorage.getItem(`geocam_local_messages_${activeTeam.id}`);
+      setTeamMessages(raw ? (JSON.parse(raw) as TeamMessage[]) : []);
+    } catch {
+      setTeamMessages([]);
+    }
+    return undefined;
+  }, [activeTeam, isCloudTeam]);
+
+  const persistLocalTasks = (next: TeamTask[]) => {
+    if (!activeTeam || isCloudTeam) return;
+    try {
+      localStorage.setItem(`geocam_local_tasks_${activeTeam.id}`, JSON.stringify(next));
+    } catch {
+      // ignore quota errors
+    }
+  };
+
+  const persistLocalMessages = (next: TeamMessage[]) => {
+    if (!activeTeam || isCloudTeam) return;
+    try {
+      localStorage.setItem(`geocam_local_messages_${activeTeam.id}`, JSON.stringify(next));
+    } catch {
+      // ignore quota errors
+    }
+  };
+
+  const handleCreateTeamTask = async () => {
+    if (!activeTeam || !isAdmin || creatingTaskBusy) return;
+    const cleanTitle = taskTitleDraft.trim();
+    if (!cleanTitle) {
+      onNotify('Escribe el título de la tarea o función.');
+      return;
+    }
+    const targetMember =
+      members.find((m) => m.uid === taskAssigneeDraft) ||
+      members.find((m) => m.uid !== currentUserId) ||
+      members[0];
+    if (!targetMember) {
+      onNotify('Agrega al menos un integrante al equipo primero.');
+      return;
+    }
+    const targetPdv = albumPdvs.find((p) => p.id === taskPdvDraft) || null;
+    setCreatingTaskBusy(true);
+    try {
+      if (isCloudTeam) {
+        await createTeamTask(activeTeam.id, {
+          title: cleanTitle,
+          description: taskDescDraft.trim(),
+          pdvId: targetPdv?.id || '',
+          pdvName: targetPdv?.nombrePdv || '',
+          assigneeId: targetMember.uid,
+          assigneeName: targetMember.displayName,
+          assigneeEmail: targetMember.email || '',
+          priority: taskPriorityDraft,
+          dueDate: taskDueDateDraft,
+          createdBy: currentUserId,
+          createdByName: resolvedCurrentUserName,
+        });
+      } else {
+        const nowIso = new Date().toISOString();
+        const created: TeamTask = {
+          id: `tsk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          teamId: activeTeam.id,
+          title: cleanTitle,
+          description: taskDescDraft.trim(),
+          pdvId: targetPdv?.id || '',
+          pdvName: targetPdv?.nombrePdv || '',
+          assigneeId: targetMember.uid,
+          assigneeName: targetMember.displayName,
+          assigneeEmail: (targetMember.email || '').toLowerCase(),
+          priority: taskPriorityDraft,
+          status: 'pending',
+          dueDate: taskDueDateDraft,
+          createdBy: currentUserId,
+          createdByName: resolvedCurrentUserName,
+          createdAtIso: nowIso,
+          updatedAtIso: nowIso,
+        };
+        setTeamTasks((prev) => {
+          const next = [created, ...prev];
+          persistLocalTasks(next);
+          return next;
+        });
+      }
+      setTaskTitleDraft('');
+      setTaskDescDraft('');
+      setTaskDueDateDraft('');
+      setTaskPriorityDraft('normal');
+      onNotify(
+        `Función asignada a ${targetMember.displayName}${targetPdv ? ` (${targetPdv.nombrePdv})` : ''}.`,
+      );
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo asignar la tarea.');
+    } finally {
+      setCreatingTaskBusy(false);
+    }
+  };
+
+  const handleUpdateTaskStatus = async (task: TeamTask, nextStatus: TeamTaskStatus) => {
+    if (!activeTeam) return;
+    try {
+      if (isCloudTeam) {
+        await updateTeamTaskStatus(activeTeam.id, task.id, nextStatus);
+      } else {
+        setTeamTasks((prev) => {
+          const next = prev.map((t) =>
+            t.id === task.id ? {...t, status: nextStatus, updatedAtIso: new Date().toISOString()} : t,
+          );
+          persistLocalTasks(next);
+          return next;
+        });
+      }
+      onNotify(
+        nextStatus === 'completed'
+          ? `Tarea "${task.title}" marcada como completada.`
+          : nextStatus === 'in_progress'
+          ? `Tarea "${task.title}" en curso.`
+          : `Tarea "${task.title}" reabierta.`,
+      );
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo actualizar el estado de la tarea.');
+    }
+  };
+
+  const handleConfirmDeleteTask = async () => {
+    if (!activeTeam || !taskToDelete) return;
+    const target = taskToDelete;
+    setTaskToDelete(null);
+    try {
+      if (isCloudTeam) {
+        await deleteTeamTask(activeTeam.id, target.id);
+      } else {
+        setTeamTasks((prev) => {
+          const next = prev.filter((t) => t.id !== target.id);
+          persistLocalTasks(next);
+          return next;
+        });
+      }
+      onNotify('Tarea eliminada.');
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo eliminar la tarea.');
+    }
+  };
+
+  const handleSendChatMessage = async () => {
+    if (!activeTeam || sendingMsgBusy) return;
+    const cleanText = chatInput.trim();
+    if (!cleanText) return;
+    const targetMember =
+      chatRecipientId === 'ALL' ? null : members.find((m) => m.uid === chatRecipientId) || null;
+    setSendingMsgBusy(true);
+    try {
+      if (isCloudTeam) {
+        await sendTeamMessage(activeTeam.id, {
+          senderId: currentUserId,
+          senderName: resolvedCurrentUserName,
+          senderRole: currentUserRoleResolved,
+          recipientId: targetMember ? targetMember.uid : 'ALL',
+          recipientName: targetMember?.displayName || 'Todo el equipo',
+          recipientEmail: targetMember?.email || '',
+          text: cleanText,
+          relatedPdvName: chatPdvTag,
+        });
+      } else {
+        const localMsg: TeamMessage = {
+          id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          teamId: activeTeam.id,
+          senderId: currentUserId,
+          senderName: resolvedCurrentUserName,
+          senderRole: currentUserRoleResolved,
+          recipientId: targetMember ? targetMember.uid : 'ALL',
+          recipientName: targetMember?.displayName || 'Todo el equipo',
+          recipientEmail: (targetMember?.email || '').toLowerCase(),
+          text: cleanText,
+          relatedPdvName: chatPdvTag,
+          createdAtIso: new Date().toISOString(),
+        };
+        setTeamMessages((prev) => {
+          const next = [...prev, localMsg];
+          persistLocalMessages(next);
+          return next;
+        });
+      }
+      setChatInput('');
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo enviar el mensaje.');
+    } finally {
+      setSendingMsgBusy(false);
+    }
+  };
+
+  const handleDeleteChatMessage = async (msg: TeamMessage) => {
+    if (!activeTeam) return;
+    try {
+      if (isCloudTeam) {
+        await deleteTeamMessage(activeTeam.id, msg.id);
+      } else {
+        setTeamMessages((prev) => {
+          const next = prev.filter((m) => m.id !== msg.id);
+          persistLocalMessages(next);
+          return next;
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo eliminar el mensaje.');
+    }
+  };
+
+  const activeChatMember = useMemo(
+    () => (chatRecipientId === 'ALL' ? null : members.find((m) => m.uid === chatRecipientId) || null),
+    [chatRecipientId, members],
+  );
+
+  const visibleChatMessages = useMemo(() => {
+    if (chatRecipientId === 'ALL') {
+      return teamMessages.filter((m) => !m.recipientId || m.recipientId === 'ALL');
+    }
+    const targetEmail = (activeChatMember?.email || '').trim().toLowerCase();
+    const myEmail = currentUserEmail.trim().toLowerCase();
+    return teamMessages.filter((m) => {
+      if (!m.recipientId || m.recipientId === 'ALL') return false;
+      const sentByMeToTarget =
+        m.senderId === currentUserId &&
+        (m.recipientId === chatRecipientId ||
+          (targetEmail && (m.recipientEmail || '').toLowerCase() === targetEmail));
+      const sentByTargetToMe =
+        m.senderId === chatRecipientId &&
+        (m.recipientId === currentUserId ||
+          (myEmail && (m.recipientEmail || '').toLowerCase() === myEmail));
+      // Admins inspecting a conversation with a pre-added member also see messages addressed to them
+      const adminSentToTarget =
+        isAdmin &&
+        (m.recipientId === chatRecipientId ||
+          (targetEmail && (m.recipientEmail || '').toLowerCase() === targetEmail));
+      return sentByMeToTarget || sentByTargetToMe || adminSentToTarget;
+    });
+  }, [teamMessages, chatRecipientId, activeChatMember, currentUserId, currentUserEmail, isAdmin]);
+
+  useEffect(() => {
+    if (tab === 'team' && teamSubTab === 'chat') {
+      chatScrollEndRef.current?.scrollIntoView({behavior: 'smooth'});
+    }
+  }, [visibleChatMessages.length, tab, teamSubTab, chatRecipientId]);
+
+  const filteredTasks = useMemo(() => {
+    const myEmail = currentUserEmail.trim().toLowerCase();
+    return teamTasks.filter((t) => {
+      // Non-admin field techs see tasks assigned to them or created by them
+      if (!isAdmin) {
+        const assignedToMe =
+          t.assigneeId === currentUserId ||
+          (myEmail && t.assigneeEmail && t.assigneeEmail.toLowerCase() === myEmail) ||
+          t.createdBy === currentUserId;
+        if (!assignedToMe) return false;
+      }
+      if (taskStatusFilter !== 'all' && t.status !== taskStatusFilter) return false;
+      if (taskMemberFilter !== 'all' && t.assigneeId !== taskMemberFilter) return false;
+      return true;
+    });
+  }, [teamTasks, isAdmin, currentUserId, currentUserEmail, taskStatusFilter, taskMemberFilter]);
+
+  const pendingTasksCount = useMemo(
+    () => teamTasks.filter((t) => t.status !== 'completed').length,
+    [teamTasks],
+  );
+
+  const handleAddStoreLeader = async (pdv: AlbumPdvRecord, targetMemberUid: string) => {
+    if (!activeTeam || !isAdmin || !targetMemberUid) return;
+    const member = members.find((m) => m.uid === targetMemberUid);
+    if (!member) return;
+    const currentLeaders = getPdvAssignedLeaders(pdv, members);
+    const nextNormalized = normalizeAlbumLeadersList(
+      [
+        ...currentLeaders,
+        {
+          uid: member.uid,
+          email: (member.email || '').trim().toLowerCase(),
+          name: member.displayName || member.email || 'Líder',
+        },
+      ],
+      members,
+    );
     setAssigningPdvId(pdv.id);
     try {
       if (isCloudTeam) {
-        await assignAlbumPdvLeaderDoc(activeTeam.id, pdv.id, {
-          assignedUserId: member?.uid || '',
-          assignedEmail: nextEmail,
-          assignedName: nextName,
-        });
+        await updateAlbumPdvLeadersDoc(activeTeam.id, pdv.id, nextNormalized.leaders, members);
       } else {
         const localState = loadLocalNativeAlbumState();
         const updatedPdvs = localState.pdvs.map((item) =>
           item.id === pdv.id
             ? {
                 ...item,
-                assignedUserId: member?.uid || '',
-                assignedEmail: nextEmail,
-                assignedName: nextName,
-                updatedAt: new Date().toISOString(),
+                assignedUserId: nextNormalized.assignedUserId,
+                assignedEmail: nextNormalized.assignedEmail,
+                assignedName: nextNormalized.assignedName,
+                assignedUserIds: nextNormalized.assignedUserIds,
+                assignedEmails: nextNormalized.assignedEmails,
+                assignedNames: nextNormalized.assignedNames,
+                updatedAtIso: new Date().toISOString(),
               }
             : item,
         );
         saveLocalNativeAlbumState({...localState, pdvs: updatedPdvs});
         setAlbumPdvs(updatedPdvs);
       }
-      onNotify(
-        member
-          ? `"${pdv.nombrePdv}" asignado a ${member.displayName}.`
-          : `Se quitó la asignación de "${pdv.nombrePdv}".`,
-      );
+      onNotify(`${member.displayName} agregado como encargado de "${pdv.nombrePdv}".`);
     } catch (err) {
       console.error(err);
-      onNotify('No se pudo actualizar la asignación de la tienda.');
+      onNotify('No se pudo agregar el encargado a la tienda.');
+    } finally {
+      setAssigningPdvId(null);
+    }
+  };
+
+  const handleRemoveStoreLeader = async (
+    pdv: AlbumPdvRecord,
+    target: {uid?: string; email?: string; name?: string},
+  ) => {
+    if (!activeTeam || !isAdmin) return;
+    const currentLeaders = getPdvAssignedLeaders(pdv, members);
+    const remaining = currentLeaders.filter(
+      (l) =>
+        !(
+          (target.uid && l.uid === target.uid) ||
+          (target.email && l.email && l.email.toLowerCase() === target.email.toLowerCase())
+        ),
+    );
+    const nextNormalized = normalizeAlbumLeadersList(remaining, members);
+    setAssigningPdvId(pdv.id);
+    try {
+      if (isCloudTeam) {
+        await updateAlbumPdvLeadersDoc(activeTeam.id, pdv.id, nextNormalized.leaders, members);
+      } else {
+        const localState = loadLocalNativeAlbumState();
+        const updatedPdvs = localState.pdvs.map((item) =>
+          item.id === pdv.id
+            ? {
+                ...item,
+                assignedUserId: nextNormalized.assignedUserId,
+                assignedEmail: nextNormalized.assignedEmail,
+                assignedName: nextNormalized.assignedName,
+                assignedUserIds: nextNormalized.assignedUserIds,
+                assignedEmails: nextNormalized.assignedEmails,
+                assignedNames: nextNormalized.assignedNames,
+                updatedAtIso: new Date().toISOString(),
+              }
+            : item,
+        );
+        saveLocalNativeAlbumState({...localState, pdvs: updatedPdvs});
+        setAlbumPdvs(updatedPdvs);
+      }
+      onNotify(`Se quitó a ${target.name || target.email || 'el encargado'} de "${pdv.nombrePdv}".`);
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo quitar el encargado de la tienda.');
     } finally {
       setAssigningPdvId(null);
     }
   };
 
   const getStoresForMember = (member: TeamMember): AlbumPdvRecord[] => {
-    const emailLower = (member.email || '').trim().toLowerCase();
-    return albumPdvs.filter(
-      (p) =>
-        (p.assignedUserId && p.assignedUserId === member.uid) ||
-        (emailLower && p.assignedEmail && p.assignedEmail.toLowerCase() === emailLower),
-    );
+    return albumPdvs.filter((p) => isMemberAssignedToPdv(p, member));
   };
 
   const filteredDistrictStores = useMemo(() => {
     const q = storeSearchQuery.trim().toLowerCase();
     if (!q) return albumPdvs;
     return albumPdvs.filter((p) => {
-      const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.marca} ${p.assignedName || ''} ${p.assignedEmail || ''}`.toLowerCase();
+      const leadersStr = getPdvAssignedLeaders(p, members)
+        .map((l) => `${l.name} ${l.email}`)
+        .join(' ');
+      const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.marca} ${leadersStr}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [albumPdvs, storeSearchQuery]);
+  }, [albumPdvs, storeSearchQuery, members]);
 
   // Load high-res local media when inspecting a capture
   useEffect(() => {
@@ -456,7 +893,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [inspectedCapture, filteredCaptures, confirmDeleteOpen]);
 
-  // Push Android Back guard whenever gallery viewer / sheets / multi-select open
+  // Push Android Back guard whenever gallery viewer / sheets / multi-select / team modals open
   useEffect(() => {
     if (
       inspectedCapture ||
@@ -464,7 +901,11 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
       shareSheetOpen ||
       infoSheetOpen ||
       selectionMode ||
-      searchPanelOpen
+      searchPanelOpen ||
+      addMemberOpen ||
+      Boolean(memberToDelete) ||
+      Boolean(taskToDelete) ||
+      teamModal !== 'none'
     ) {
       pushGeoCamBackGuard();
     }
@@ -475,12 +916,28 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
     infoSheetOpen,
     selectionMode,
     searchPanelOpen,
+    addMemberOpen,
+    memberToDelete,
+    taskToDelete,
+    teamModal,
   ]);
 
-  // Handle Android physical Back button cleanly inside Gallery
+  // Handle Android physical Back button cleanly inside Gallery & Team Hub
   useEffect(() => {
     const onBack = (e: Event) => {
-      if (confirmDeleteOpen) {
+      if (memberToDelete) {
+        e.preventDefault();
+        setMemberToDelete(null);
+      } else if (taskToDelete) {
+        e.preventDefault();
+        setTaskToDelete(null);
+      } else if (addMemberOpen) {
+        e.preventDefault();
+        setAddMemberOpen(false);
+      } else if (teamModal !== 'none') {
+        e.preventDefault();
+        setTeamModal('none');
+      } else if (confirmDeleteOpen) {
         e.preventDefault();
         setConfirmDeleteOpen(false);
       } else if (shareSheetOpen) {
@@ -503,7 +960,18 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
     };
     window.addEventListener('geocam-back', onBack);
     return () => window.removeEventListener('geocam-back', onBack);
-  }, [confirmDeleteOpen, shareSheetOpen, infoSheetOpen, inspectedCapture, selectionMode, searchPanelOpen]);
+  }, [
+    memberToDelete,
+    taskToDelete,
+    addMemberOpen,
+    teamModal,
+    confirmDeleteOpen,
+    shareSheetOpen,
+    infoSheetOpen,
+    inspectedCapture,
+    selectionMode,
+    searchPanelOpen,
+  ]);
 
   const geoCaptures = useMemo(
     () =>
@@ -658,7 +1126,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-[#F2F2F7] p-4 sm:p-6">
       <div className="max-w-6xl mx-auto space-y-5">
         {/* Top Bar: Unified Workspace Hub (Galería · Mapa · Hoja · Equipo + Checklists & Álbum) */}
         <div className="flex flex-col gap-2.5">
@@ -710,7 +1178,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 </button>
               )}
 
-              <div className="inline-flex items-center bg-white p-1 rounded-full border border-slate-200/90 shadow-2xs shrink-0">
+              <div className="inline-flex items-center ios-segmented-light shrink-0">
                 {(
                   [
                     {id: 'gallery', label: 'Galería', icon: Grid},
@@ -726,14 +1194,16 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => setTab(t.id)}
-                      style={activeTab ? {background: uiTheme.activeBg} : undefined}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
                         activeTab
-                          ? 'text-white shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                          ? 'ios-segmented-thumb-light'
+                          : 'text-slate-600 hover:text-slate-900 rounded-[10px]'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon
+                        className="w-3.5 h-3.5"
+                        style={activeTab ? {color: uiTheme.primary} : undefined}
+                      />
                       <span>{t.label}</span>
                     </button>
                   );
@@ -780,7 +1250,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
 
         {/* Collapsible Search & Filter Panel (opens only when tapping the magnifying glass icon) */}
         {tab !== 'team' && searchPanelOpen && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-2.5 shadow-xs">
+          <div className="ios-grouped-card p-3 flex flex-wrap items-center gap-2.5 shadow-xs">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -810,28 +1280,30 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
               <span>{aiSearching ? 'Buscando...' : 'Búsqueda IA'}</span>
             </button>
 
-            <select
+            <IosSelect
+              variant="compact"
+              ariaLabel="Filtrar por proyecto"
+              menuTitle="Proyecto"
               value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white gc-focus"
-            >
-              <option value="all">Todos los proyectos</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setProjectFilter(val)}
+              options={[
+                {value: 'all', label: 'Todos los proyectos'},
+                ...projects.map((p) => ({value: p.id, label: p.name})),
+              ]}
+            />
 
-            <select
+            <IosSelect
+              variant="compact"
+              ariaLabel="Filtrar tipo de archivo"
+              menuTitle="Tipo de evidencia"
               value={mediaFilter}
-              onChange={(e) => setMediaFilter(e.target.value as 'all' | 'photo' | 'video')}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 bg-white gc-focus"
-            >
-              <option value="all">Fotos y videos</option>
-              <option value="photo">Solo fotos</option>
-              <option value="video">Solo videos</option>
-            </select>
+              onChange={(val) => setMediaFilter(val as 'all' | 'photo' | 'video')}
+              options={[
+                {value: 'all', label: 'Fotos y videos'},
+                {value: 'photo', label: 'Solo fotos'},
+                {value: 'video', label: 'Solo videos'},
+              ]}
+            />
 
             <button
               type="button"
@@ -866,7 +1338,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
         {tab === 'gallery' && (
           <>
             {filteredCaptures.length > 0 && selectionMode && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 shadow-sm">
+              <div className="ios-grouped-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 shadow-sm">
                 <div className="flex items-center gap-2.5">
                   <span
                     className="text-xs font-bold font-mono-tabular"
@@ -934,7 +1406,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
             )}
 
             {filteredCaptures.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+              <div className="ios-grouped-card p-10 text-center">
                 <Camera className="w-10 h-10 text-slate-300 mx-auto mb-3" />
                 <p className="text-base font-bold text-slate-800">Sin capturas en esta vista</p>
                 <p className="text-xs text-slate-500 mt-1">
@@ -1064,7 +1536,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
         {/* TAB 2: MAPA DE FOTOS + SUPERPOSICIÓN KML */}
         {tab === 'map' && (
           <div className="space-y-3">
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="ios-grouped-card p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-slate-700">
                 <Layers className="w-4 h-4 gc-icon-accent" />
                 <span className="font-semibold">
@@ -1225,7 +1697,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
 
         {/* TAB 3: HOJA DE FOTOS (Tabular Data View + Excel Export) */}
         {tab === 'sheet' && (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="ios-grouped-card overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
               <p className="text-sm font-bold text-slate-900">
                 Hoja de fotos ({filteredCaptures.length})
@@ -1307,7 +1779,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
           <div className="space-y-5">
             {/* Unified Team Leader & District Control Card */}
             {activeTeam && (
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+              <div className="ios-grouped-card overflow-hidden shadow-2xs">
                 <div className="h-1.5 w-full" style={{background: uiTheme.activeBg}} />
                 <div className="p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1611,19 +2083,95 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
               </div>
             )}
 
+            {/* Team Sub-Navigation Bar: Apple iOS UISegmentedControl */}
+            <div className="ios-segmented-light grid grid-cols-3 gap-1">
+              {(
+                [
+                  {
+                    id: 'members',
+                    label: 'Equipo y Puntos',
+                    count: members.length,
+                    icon: Users,
+                  },
+                  {
+                    id: 'tasks',
+                    label: 'Tareas y Funciones',
+                    count: pendingTasksCount,
+                    icon: ClipboardList,
+                  },
+                  {
+                    id: 'chat',
+                    label: 'Chat del Equipo',
+                    count: teamMessages.length,
+                    icon: MessageSquare,
+                  },
+                ] as const
+              ).map((sub) => {
+                const SubIcon = sub.icon;
+                const active = teamSubTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setTeamSubTab(sub.id)}
+                    className={`min-h-[40px] px-2.5 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      active
+                        ? 'ios-segmented-thumb-light'
+                        : 'text-slate-600 hover:text-slate-900 rounded-[10px]'
+                    }`}
+                  >
+                    <SubIcon
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={active ? {color: uiTheme.primary} : undefined}
+                    />
+                    <span className="truncate">{sub.label}</span>
+                    {sub.count > 0 && (
+                      <span
+                        className={`text-[10px] font-semibold font-mono-tabular shrink-0 ${
+                          active ? 'text-slate-500' : 'text-slate-400'
+                        }`}
+                      >
+                        {sub.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* SUB-TAB A: INTEGRANTES, TIENDAS Y PROYECTOS */}
+            {teamSubTab === 'members' && (
+              <>
             {/* Members & Their Assigned Stores + District PDV Overview */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* Integrantes, Correos y Tiendas Asignadas */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+              <div className="ios-grouped-card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       Integrantes y Puntos Asignados ({members.length})
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Cada encargado solo ve y gestiona la tienda que le asignes.
+                      Agrega, gestiona o elimina personas y asigna sus puntos de venta.
                     </p>
                   </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMemberName('');
+                        setNewMemberEmail('');
+                        setNewMemberRole('field_tech');
+                        setNewMemberPdvId('');
+                        setAddMemberOpen(true);
+                      }}
+                      style={{background: uiTheme.activeBg}}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold shadow-xs cursor-pointer active:scale-95 transition-transform"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Agregar persona</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="divide-y divide-slate-100">
@@ -1632,9 +2180,14 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     const unassignedOrOtherStores = albumPdvs.filter(
                       (p) => !memberStores.some((ms) => ms.id === p.id),
                     );
+                    const memberOpenTasks = teamTasks.filter(
+                      (t) => t.assigneeId === m.uid && t.status !== 'completed',
+                    ).length;
+                    const canDeleteMember =
+                      isAdmin && m.role !== 'owner' && m.uid !== activeTeam?.ownerId && m.uid !== currentUserId;
                     return (
                       <div key={m.uid} className="py-3.5 space-y-2.5">
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm font-bold text-slate-900 truncate">
                               {m.displayName}{' '}
@@ -1648,38 +2201,92 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                                 {m.email ||
                                   (m.uid === currentUserId && currentUserEmail
                                     ? currentUserEmail
-                                    : 'Sin correo sincronizado aún')}
+                                    : 'Sin correo registrado')}
                               </span>
                             </p>
+                            {memberOpenTasks > 0 && (
+                              <p className="text-[11px] font-semibold mt-1" style={{color: uiTheme.textOnLight}}>
+                                {memberOpenTasks}{' '}
+                                {memberOpenTasks === 1 ? 'tarea activa asignada' : 'tareas activas asignadas'}
+                              </p>
+                            )}
                           </div>
 
-                          {isAdmin && m.role !== 'owner' ? (
-                            <select
-                              value={m.role}
-                              onChange={(e) => onUpdateMemberRole(m.uid, e.target.value as TeamRole)}
-                              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white font-semibold text-slate-700 shrink-0"
-                            >
-                              <option value="admin">Admin</option>
-                              <option value="supervisor">Supervisor</option>
-                              <option value="field_tech">Líder de tienda</option>
-                            </select>
-                          ) : (
-                            <span
-                              className="text-xs font-bold shrink-0 px-2.5 py-1 rounded-lg border"
-                              style={{
-                                backgroundColor: uiTheme.softBg,
-                                borderColor: uiTheme.softBorder,
-                                color: uiTheme.primaryDeep,
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isAdmin && m.role !== 'owner' ? (
+                              <IosSelect
+                                variant="compact"
+                                menuAlign="right"
+                                ariaLabel={`Rol de ${m.displayName}`}
+                                menuTitle="Rol del integrante"
+                                value={m.role}
+                                onChange={(val) => onUpdateMemberRole(m.uid, val as TeamRole)}
+                                options={[
+                                  {value: 'admin', label: 'Admin'},
+                                  {value: 'supervisor', label: 'Supervisor'},
+                                  {value: 'field_tech', label: 'Líder de tienda'},
+                                ]}
+                              />
+                            ) : (
+                              <span
+                                className="text-xs font-bold px-2.5 py-1 rounded-lg border"
+                                style={{
+                                  backgroundColor: uiTheme.softBg,
+                                  borderColor: uiTheme.softBorder,
+                                  color: uiTheme.primaryDeep,
+                                }}
+                              >
+                                {m.role === 'owner'
+                                  ? 'Líder / Dueño'
+                                  : m.role === 'admin'
+                                  ? 'Admin'
+                                  : m.role === 'supervisor'
+                                  ? 'Supervisor'
+                                  : 'Líder de tienda'}
+                              </span>
+                            )}
+                            {canDeleteMember && (
+                              <button
+                                type="button"
+                                onClick={() => setMemberToDelete(m)}
+                                title={`Eliminar a ${m.displayName}`}
+                                aria-label={`Eliminar a ${m.displayName}`}
+                                className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-400 hover:text-red-600 flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Quick Action Row per Member: Mensaje directo + Asignar tarea */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {m.uid !== currentUserId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChatRecipientId(m.uid);
+                                setTeamSubTab('chat');
                               }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
                             >
-                              {m.role === 'owner'
-                                ? 'Líder / Dueño'
-                                : m.role === 'admin'
-                                ? 'Admin'
-                                : m.role === 'supervisor'
-                                ? 'Supervisor'
-                                : 'Líder de tienda'}
-                            </span>
+                              <MessageSquare className="w-3 h-3" style={{color: uiTheme.primary}} />
+                              <span>Mensaje</span>
+                            </button>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTaskAssigneeDraft(m.uid);
+                                if (memberStores[0]) setTaskPdvDraft(memberStores[0].id);
+                                setTeamSubTab('tasks');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              <ClipboardList className="w-3 h-3" style={{color: uiTheme.primary}} />
+                              <span>Asignar función</span>
+                            </button>
                           )}
                         </div>
 
@@ -1715,22 +2322,23 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                           )}
 
                           {isAdmin && unassignedOrOtherStores.length > 0 && (
-                            <select
-                              value=""
+                            <IosSelect
+                              variant="tinted"
+                              searchable={unassignedOrOtherStores.length > 5}
                               disabled={assigningPdvId !== null}
-                              onChange={(e) => {
-                                const targetPdv = albumPdvs.find((p) => p.id === e.target.value);
-                                if (targetPdv) handleAssignStoreLeader(targetPdv, m.uid);
+                              menuTitle="Asignar punto de venta"
+                              placeholder="+ Asignar tienda"
+                              value=""
+                              onChange={(pdvId) => {
+                                const targetPdv = albumPdvs.find((p) => p.id === pdvId);
+                                if (targetPdv) handleAddStoreLeader(targetPdv, m.uid);
                               }}
-                              className="rounded-lg border border-dashed border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 cursor-pointer"
-                            >
-                              <option value="">+ Asignar tienda...</option>
-                              {unassignedOrOtherStores.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.nombrePdv} ({p.codigoPdv})
-                                </option>
-                              ))}
-                            </select>
+                              options={unassignedOrOtherStores.map((p) => ({
+                                value: p.id,
+                                label: p.nombrePdv,
+                                subtitle: p.codigoPdv,
+                              }))}
+                            />
                           )}
                         </div>
                       </div>
@@ -1740,7 +2348,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
               </div>
 
               {/* Tiendas del Distrito (conectadas directo al Álbum de Fotos) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="ios-grouped-card p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
@@ -1802,64 +2410,97 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                   <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto pr-1">
                     {filteredDistrictStores.map((pdv) => {
                       const brand = ALBUM_BRAND_META[pdv.marca] || ALBUM_BRAND_META.POPSY;
-                      const assignedMember = members.find(
+                      const pdvLeaders = getPdvAssignedLeaders(pdv, members);
+                      const availableToAdd = members.filter(
                         (m) =>
-                          (pdv.assignedUserId && m.uid === pdv.assignedUserId) ||
-                          (pdv.assignedEmail &&
-                            m.email &&
-                            m.email.toLowerCase() === pdv.assignedEmail.toLowerCase()),
+                          !pdvLeaders.some(
+                            (l) =>
+                              l.uid === m.uid ||
+                              (m.email && l.email && l.email.toLowerCase() === m.email.toLowerCase()),
+                          ),
                       );
                       return (
                         <div
                           key={pdv.id}
-                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          className="py-3 flex flex-col gap-2.5"
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{backgroundColor: brand.colorHex}}
-                              />
-                              <p className="text-sm font-bold text-slate-900 truncate">
-                                {pdv.nombrePdv}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{backgroundColor: brand.colorHex}}
+                                />
+                                <p className="text-sm font-bold text-slate-900 truncate">
+                                  {pdv.nombrePdv}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                {brand.label} · {pdv.codigoPdv} · {pdv.ciudad || 'Sin ciudad'} ·{' '}
+                                {pdv.hasPin ? 'PIN activo' : 'Acceso directo'}
                               </p>
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                              {brand.label} · {pdv.codigoPdv} · {pdv.ciudad || 'Sin ciudad'} ·{' '}
-                              {pdv.hasPin ? 'PIN activo' : 'Acceso directo'}
-                            </p>
-                            {!isAdmin && (pdv.assignedName || pdv.assignedEmail) && (
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                Encargado: {pdv.assignedName || pdv.assignedEmail}
-                              </p>
-                            )}
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isAdmin && availableToAdd.length > 0 && (
+                                <IosSelect
+                                  variant="tinted"
+                                  menuAlign="right"
+                                  searchable={availableToAdd.length > 5}
+                                  disabled={assigningPdvId === pdv.id}
+                                  menuTitle="Agregar encargado"
+                                  placeholder="+ Encargado"
+                                  value=""
+                                  onChange={(uid) => {
+                                    if (uid) handleAddStoreLeader(pdv, uid);
+                                  }}
+                                  options={availableToAdd.map((m) => ({
+                                    value: m.uid,
+                                    label: m.displayName,
+                                    subtitle: m.email || undefined,
+                                  }))}
+                                  className="max-w-[175px]"
+                                />
+                              )}
+                              {onOpenPhotoAlbum && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPhotoAlbum(pdv.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                                >
+                                  <span>Álbum</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            {isAdmin && (
-                              <select
-                                value={assignedMember?.uid || ''}
-                                disabled={assigningPdvId === pdv.id}
-                                onChange={(e) => handleAssignStoreLeader(pdv, e.target.value)}
-                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 max-w-[165px]"
-                              >
-                                <option value="">Sin asignar</option>
-                                {members.map((m) => (
-                                  <option key={m.uid} value={m.uid}>
-                                    {m.displayName}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            {onOpenPhotoAlbum && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenPhotoAlbum(pdv.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
-                              >
-                                <span>Álbum</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </button>
+                          {/* Assigned Leaders / Encargados row */}
+                          <div className="flex flex-wrap items-center gap-1.5 pl-4">
+                            {pdvLeaders.length > 0 ? (
+                              pdvLeaders.map((leader) => (
+                                <span
+                                  key={leader.email || leader.uid}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                >
+                                  <span className="truncate max-w-[180px]">
+                                    {leader.name || leader.email}
+                                  </span>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={assigningPdvId === pdv.id}
+                                      onClick={() => handleRemoveStoreLeader(pdv, leader)}
+                                      aria-label={`Quitar a ${leader.name || leader.email}`}
+                                      className="text-slate-400 hover:text-red-600 cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Sin encargados asignados</span>
                             )}
                           </div>
                         </div>
@@ -1871,7 +2512,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
             </div>
 
             {/* Projects + Strict Mode + Webhooks */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <div className="ios-grouped-card p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">Proyectos y Políticas</h2>
                 {isAdmin && (
@@ -1936,41 +2577,888 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 ))}
               </div>
             </div>
+              </>
+            )}
+
+            {/* SUB-TAB B: TAREAS Y FUNCIONES POR PUNTO */}
+            {teamSubTab === 'tasks' && (
+              <div className="space-y-4">
+                {isAdmin && (
+                  <div className="ios-grouped-card p-5 space-y-4 shadow-2xs">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Asignar función o tarea por punto
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Asigna tareas operativas, visitas o responsabilidades específicas a cada
+                        integrante por punto de venta.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Título de la tarea o función *
+                        </label>
+                        <input
+                          type="text"
+                          value={taskTitleDraft}
+                          onChange={(e) => setTaskTitleDraft(e.target.value)}
+                          placeholder="Ej. Revisar exhibición vitrina y enviar álbum"
+                          className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-sm gc-focus"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Responsable *
+                        </label>
+                        <IosSelect
+                          searchable={members.length > 5}
+                          menuTitle="Responsable de tarea"
+                          placeholder="Seleccionar integrante..."
+                          value={taskAssigneeDraft}
+                          onChange={(val) => setTaskAssigneeDraft(val)}
+                          options={members.map((m) => ({
+                            value: m.uid,
+                            label: `${m.displayName}${m.role === 'owner' ? ' (Líder)' : ''}`,
+                            subtitle: m.email || undefined,
+                          }))}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Punto de Venta (PDV)
+                        </label>
+                        <IosSelect
+                          searchable={albumPdvs.length > 5}
+                          menuTitle="Punto de Venta"
+                          value={taskPdvDraft}
+                          onChange={(val) => setTaskPdvDraft(val)}
+                          options={[
+                            {value: '', label: 'General / Sin punto específico'},
+                            ...albumPdvs.map((p) => ({
+                              value: p.id,
+                              label: p.nombrePdv,
+                              subtitle: p.codigoPdv,
+                            })),
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Instrucciones / Detalle de la función
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={taskDescDraft}
+                          onChange={(e) => setTaskDescDraft(e.target.value)}
+                          placeholder="Detalla qué debe revisar, entregar o reportar en el punto..."
+                          className="w-full rounded-[13px] border border-black/[0.1] bg-[#F2F2F7]/70 focus:bg-white px-3.5 py-2.5 text-sm resize-none gc-focus"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Prioridad
+                        </label>
+                        <IosSelect
+                          menuTitle="Prioridad"
+                          value={taskPriorityDraft}
+                          onChange={(val) => setTaskPriorityDraft(val as TeamTaskPriority)}
+                          options={[
+                            {value: 'normal', label: 'Normal', dotColor: '#34C759'},
+                            {value: 'high', label: 'Alta', dotColor: '#FF9500'},
+                            {value: 'urgent', label: 'Urgente', dotColor: '#FF3B30'},
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Fecha límite (opcional)
+                        </label>
+                        <input
+                          type="date"
+                          value={taskDueDateDraft}
+                          onChange={(e) => setTaskDueDateDraft(e.target.value)}
+                          className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 gc-focus"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={creatingTaskBusy || !taskTitleDraft.trim()}
+                        onClick={handleCreateTeamTask}
+                        style={{background: uiTheme.activeBg}}
+                        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-xs disabled:opacity-45 cursor-pointer active:scale-95 transition-transform"
+                      >
+                        <ClipboardList className="w-4 h-4" />
+                        <span>{creatingTaskBusy ? 'Asignando...' : 'Asignar tarea al equipo'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Filter bar + Tasks List */}
+                <div className="ios-grouped-card p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="inline-flex ios-segmented-light flex-wrap">
+                      {(
+                        [
+                          {id: 'all', label: 'Todas'},
+                          {id: 'pending', label: 'Pendientes'},
+                          {id: 'in_progress', label: 'En curso'},
+                          {id: 'completed', label: 'Completadas'},
+                        ] as const
+                      ).map((f) => {
+                        const active = taskStatusFilter === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setTaskStatusFilter(f.id)}
+                            className={`px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                              active
+                                ? 'ios-segmented-thumb-light'
+                                : 'text-slate-600 hover:text-slate-900 rounded-[10px]'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {isAdmin && members.length > 1 && (
+                      <IosSelect
+                        variant="compact"
+                        menuAlign="right"
+                        menuTitle="Filtrar por integrante"
+                        value={taskMemberFilter}
+                        onChange={(val) => setTaskMemberFilter(val)}
+                        options={[
+                          {value: 'all', label: 'Todos los integrantes'},
+                          ...members.map((m) => ({value: m.uid, label: m.displayName})),
+                        ]}
+                      />
+                    )}
+                  </div>
+
+                  {filteredTasks.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center space-y-2">
+                      <ClipboardList className="w-8 h-8 text-slate-300 mx-auto" />
+                      <p className="text-sm font-bold text-slate-700">
+                        Sin tareas registradas en esta vista
+                      </p>
+                      <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                        {isAdmin
+                          ? 'Crea la primera función o tarea arriba para asignarla a cualquier integrante y punto de venta.'
+                          : 'Cuando el administrador te asigne funciones o tareas para tu punto aparecerán aquí.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredTasks.map((task) => {
+                        const myEmail = currentUserEmail.trim().toLowerCase();
+                        const canChangeStatus =
+                          isAdmin ||
+                          task.assigneeId === currentUserId ||
+                          (myEmail &&
+                            task.assigneeEmail &&
+                            task.assigneeEmail.toLowerCase() === myEmail);
+                        const isDone = task.status === 'completed';
+                        return (
+                          <div
+                            key={task.id}
+                            className={`rounded-xl border p-4 transition-colors ${
+                              isDone
+                                ? 'bg-slate-50/70 border-slate-200/80'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p
+                                    className={`text-sm font-bold ${
+                                      isDone ? 'line-through text-slate-500' : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {task.title}
+                                  </p>
+                                  {task.priority === 'urgent' && !isDone && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[10px] font-extrabold uppercase">
+                                      <AlertCircle className="w-3 h-3" />
+                                      Urgente
+                                    </span>
+                                  )}
+                                  {task.priority === 'high' && !isDone && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold uppercase">
+                                      Alta
+                                    </span>
+                                  )}
+                                </div>
+
+                                {task.description && (
+                                  <p className="text-xs text-slate-600 whitespace-pre-line">
+                                    {task.description}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-500 font-medium">
+                                  <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                                    <Users className="w-3.5 h-3.5 text-slate-400" />
+                                    {task.assigneeName}
+                                  </span>
+                                  {task.pdvName && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Store className="w-3.5 h-3.5 text-slate-400" />
+                                      {task.pdvName}
+                                    </span>
+                                  )}
+                                  {task.dueDate && (
+                                    <span className="inline-flex items-center gap-1 font-mono-tabular">
+                                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                      Límite: {task.dueDate}
+                                    </span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                    {task.status === 'completed'
+                                      ? 'Completada'
+                                      : task.status === 'in_progress'
+                                      ? 'En curso'
+                                      : 'Pendiente'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canChangeStatus && task.status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateTaskStatus(task, 'in_progress')}
+                                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                                  >
+                                    <Play className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                                    <span>Iniciar</span>
+                                  </button>
+                                )}
+                                {canChangeStatus && !isDone && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateTaskStatus(task, 'completed')}
+                                    style={{background: uiTheme.activeBg}}
+                                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Completar</span>
+                                  </button>
+                                )}
+                                {canChangeStatus && isDone && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateTaskStatus(task, 'pending')}
+                                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>Reabrir</span>
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTaskToDelete(task)}
+                                    title="Eliminar tarea"
+                                    aria-label="Eliminar tarea"
+                                    className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-400 hover:text-red-600 flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB C: CHAT Y MENSAJES DEL EQUIPO */}
+            {teamSubTab === 'chat' && (
+              <div className="ios-grouped-card overflow-hidden shadow-2xs grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
+                {/* Left Channel & Member Picker */}
+                <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 px-1">
+                    Canales y Mensajes Directos
+                  </p>
+
+                  <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0">
+                    {/* General Team Channel */}
+                    {(() => {
+                      const active = chatRecipientId === 'ALL';
+                      const generalCount = teamMessages.filter(
+                        (m) => !m.recipientId || m.recipientId === 'ALL',
+                      ).length;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setChatRecipientId('ALL')}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: uiTheme.softBg,
+                                  borderColor: uiTheme.softBorder,
+                                  color: uiTheme.primaryDeep,
+                                }
+                              : undefined
+                          }
+                          className={`min-h-[44px] shrink-0 lg:w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'font-bold'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              style={active ? {background: uiTheme.activeBg} : undefined}
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                active ? 'text-white' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              <Users className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">Canal General</p>
+                              <p className="text-[10px] opacity-75 truncate">Todo el equipo</p>
+                            </div>
+                          </div>
+                          {generalCount > 0 && (
+                            <span className="text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-md bg-white/80 text-slate-600 shrink-0">
+                              {generalCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })()}
+
+                    {/* Direct Messages per Member */}
+                    {members
+                      .filter((m) => m.uid !== currentUserId)
+                      .map((m) => {
+                        const active = chatRecipientId === m.uid;
+                        const targetEmail = (m.email || '').trim().toLowerCase();
+                        const dmCount = teamMessages.filter(
+                          (msg) =>
+                            msg.recipientId &&
+                            msg.recipientId !== 'ALL' &&
+                            (msg.senderId === m.uid ||
+                              msg.recipientId === m.uid ||
+                              (targetEmail &&
+                                (msg.recipientEmail || '').toLowerCase() === targetEmail)),
+                        ).length;
+                        return (
+                          <button
+                            key={m.uid}
+                            type="button"
+                            onClick={() => setChatRecipientId(m.uid)}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: uiTheme.softBg,
+                                    borderColor: uiTheme.softBorder,
+                                    color: uiTheme.primaryDeep,
+                                  }
+                                : undefined
+                            }
+                            className={`min-h-[44px] shrink-0 lg:w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'font-bold'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                style={active ? {background: uiTheme.activeBg} : undefined}
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                                  active ? 'text-white' : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {(m.displayName || 'I')[0].toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold truncate max-w-[140px]">
+                                  {m.displayName}
+                                </p>
+                                <p className="text-[10px] opacity-75 truncate">
+                                  {m.role === 'owner'
+                                    ? 'Líder'
+                                    : m.role === 'admin'
+                                    ? 'Admin'
+                                    : m.role === 'supervisor'
+                                    ? 'Supervisor'
+                                    : 'Líder de tienda'}
+                                </p>
+                              </div>
+                            </div>
+                            {dmCount > 0 && (
+                              <span className="text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-md bg-white/80 text-slate-600 shrink-0">
+                                {dmCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                {/* Right Conversation Stage */}
+                <div className="lg:col-span-8 flex flex-col h-[520px]">
+                  {/* Conversation Header */}
+                  <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white shrink-0">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 truncate">
+                        {activeChatMember
+                          ? `Mensaje directo · ${activeChatMember.displayName}`
+                          : `Canal General · ${activeTeam?.name || 'Equipo'}`}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {activeChatMember
+                          ? activeChatMember.email || 'Comunicación directa con este integrante'
+                          : `${members.length} integrantes conectados en tiempo real`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Messages Feed */}
+                  <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F7F9FC]">
+                    {visibleChatMessages.length === 0 ? (
+                      <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 space-y-2">
+                        <MessageSquare className="w-9 h-9 text-slate-300" />
+                        <p className="text-sm font-bold text-slate-700">
+                          {activeChatMember
+                            ? `Inicia una conversación con ${activeChatMember.displayName}`
+                            : 'Sin mensajes en el Canal General'}
+                        </p>
+                        <p className="text-xs text-slate-500 max-w-xs">
+                          Envía avisos, novedades de tiendas o instrucciones operativas al instante.
+                        </p>
+                      </div>
+                    ) : (
+                      visibleChatMessages.map((msg) => {
+                        const isMine = msg.senderId === currentUserId;
+                        const canDeleteMsg = isMine || isAdmin;
+                        const timeLabel = new Date(msg.createdAtIso).toLocaleTimeString('es-CO', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: false,
+                        });
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                          >
+                            <div
+                              style={isMine ? {background: uiTheme.activeBg} : undefined}
+                              className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 shadow-2xs ${
+                                isMine
+                                  ? 'text-white rounded-br-md'
+                                  : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-3 mb-1">
+                                <span
+                                  className={`text-[11px] font-bold ${
+                                    isMine ? 'text-white/90' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {isMine ? 'Tú' : msg.senderName}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`text-[10px] font-mono-tabular ${
+                                      isMine ? 'text-white/75' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {timeLabel}
+                                  </span>
+                                  {canDeleteMsg && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteChatMessage(msg)}
+                                      aria-label="Eliminar mensaje"
+                                      className={`opacity-70 hover:opacity-100 cursor-pointer ${
+                                        isMine ? 'text-white' : 'text-slate-400 hover:text-red-500'
+                                      }`}
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {msg.relatedPdvName && (
+                                <p
+                                  className={`text-[10px] font-bold mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
+                                    isMine
+                                      ? 'bg-white/15 text-white'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  <Store className="w-3 h-3" />
+                                  {msg.relatedPdvName}
+                                </p>
+                              )}
+
+                              <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
+                                {msg.text}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={chatScrollEndRef} />
+                  </div>
+
+                  {/* Composer */}
+                  <div className="p-3 border-t border-slate-200 bg-white space-y-2 shrink-0">
+                    {albumPdvs.length > 0 && (
+                      <IosSelect
+                        variant="compact"
+                        searchable={albumPdvs.length > 5}
+                        leadingIcon={<Store className="w-3.5 h-3.5 text-slate-500" />}
+                        menuTitle="Etiquetar punto de venta"
+                        value={chatPdvTag}
+                        onChange={(val) => setChatPdvTag(val)}
+                        options={[
+                          {value: '', label: 'Etiquetar punto de venta (opcional)'},
+                          ...albumPdvs.map((p) => ({
+                            value: p.nombrePdv,
+                            label: p.nombrePdv,
+                            subtitle: p.codigoPdv,
+                          })),
+                        ]}
+                        className="w-full sm:w-auto sm:max-w-[280px]"
+                      />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleSendChatMessage();
+                          }
+                        }}
+                        placeholder={
+                          activeChatMember
+                            ? `Escribe un mensaje para ${activeChatMember.displayName}...`
+                            : 'Escribe un mensaje para todo el equipo...'
+                        }
+                        className="flex-1 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm gc-focus"
+                      />
+                      <button
+                        type="button"
+                        disabled={sendingMsgBusy || !chatInput.trim()}
+                        onClick={handleSendChatMessage}
+                        style={{background: uiTheme.activeBg}}
+                        className="min-h-[44px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer active:scale-95 transition-transform shrink-0"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span className="hidden sm:inline">Enviar</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Add Member Modal (Administrator direct member creation) */}
+            {addMemberOpen && (
+              <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+                <div className="ios-modal-card max-w-md w-full p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
+                        Agregar integrante al equipo
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Registra a la persona y asígnale su rol y punto de venta de una vez.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAddMemberOpen(false)}
+                      className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Nombre completo *
+                      </label>
+                      <input
+                        type="text"
+                        value={newMemberName}
+                        onChange={(e) => setNewMemberName(e.target.value)}
+                        placeholder="Ej. María Fernanda López"
+                        className="w-full min-h-[42px] ios-input px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Correo Google (opcional, recomendado)
+                      </label>
+                      <input
+                        type="email"
+                        value={newMemberEmail}
+                        onChange={(e) => setNewMemberEmail(e.target.value)}
+                        placeholder="Ej. maria.lopez@gmail.com"
+                        className="w-full min-h-[42px] ios-input px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Rol</label>
+                        <IosSelect
+                          menuTitle="Rol del integrante"
+                          value={newMemberRole}
+                          onChange={(val) =>
+                            setNewMemberRole(val as Exclude<TeamRole, 'owner'>)
+                          }
+                          options={[
+                            {value: 'field_tech', label: 'Líder de tienda'},
+                            {value: 'supervisor', label: 'Supervisor'},
+                            {value: 'admin', label: 'Administrador'},
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+                      {albumPdvs.length > 0 && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Tienda inicial (opcional)
+                          </label>
+                          <IosSelect
+                            searchable={albumPdvs.length > 5}
+                            menuTitle="Tienda inicial"
+                            value={newMemberPdvId}
+                            onChange={(val) => setNewMemberPdvId(val)}
+                            options={[
+                              {value: '', label: 'Sin asignar aún'},
+                              ...albumPdvs.map((p) => ({
+                                value: p.id,
+                                label: p.nombrePdv,
+                                subtitle: p.codigoPdv,
+                              })),
+                            ]}
+                            className="w-full"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setAddMemberOpen(false)}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={addingMemberBusy || !newMemberName.trim()}
+                      onClick={async () => {
+                        setAddingMemberBusy(true);
+                        try {
+                          const created = await onAddMember({
+                            displayName: newMemberName.trim(),
+                            email: newMemberEmail.trim() || undefined,
+                            role: newMemberRole,
+                          });
+                          if (created && newMemberPdvId) {
+                            const targetPdv = albumPdvs.find((p) => p.id === newMemberPdvId);
+                            if (targetPdv && activeTeam) {
+                              const currentLeaders = getPdvAssignedLeaders(targetPdv, members);
+                              const nextNormalized = normalizeAlbumLeadersList(
+                                [
+                                  ...currentLeaders,
+                                  {
+                                    uid: created.uid,
+                                    email: (created.email || '').toLowerCase(),
+                                    name: created.displayName,
+                                  },
+                                ],
+                                [...members, created],
+                              );
+                              if (isCloudTeam) {
+                                await updateAlbumPdvLeadersDoc(
+                                  activeTeam.id,
+                                  targetPdv.id,
+                                  nextNormalized.leaders,
+                                  [...members, created],
+                                );
+                              } else {
+                                const localState = loadLocalNativeAlbumState();
+                                const updatedPdvs = localState.pdvs.map((item) =>
+                                  item.id === targetPdv.id
+                                    ? {
+                                        ...item,
+                                        assignedUserId: nextNormalized.assignedUserId,
+                                        assignedEmail: nextNormalized.assignedEmail,
+                                        assignedName: nextNormalized.assignedName,
+                                        assignedUserIds: nextNormalized.assignedUserIds,
+                                        assignedEmails: nextNormalized.assignedEmails,
+                                        assignedNames: nextNormalized.assignedNames,
+                                        updatedAtIso: new Date().toISOString(),
+                                      }
+                                    : item,
+                                );
+                                saveLocalNativeAlbumState({...localState, pdvs: updatedPdvs});
+                                setAlbumPdvs(updatedPdvs);
+                              }
+                            }
+                          }
+                          setAddMemberOpen(false);
+                        } finally {
+                          setAddingMemberBusy(false);
+                        }
+                      }}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-45 cursor-pointer"
+                    >
+                      {addingMemberBusy ? 'Guardando...' : 'Agregar'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Confirm Delete Member Modal */}
+            {memberToDelete && (
+              <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+                <div className="ios-modal-card max-w-sm w-full p-6 space-y-4 text-center">
+                  <div className="space-y-1.5">
+                    <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">
+                      ¿Eliminar a {memberToDelete.displayName}?
+                    </h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Esta persona dejará de formar parte del equipo activo. Podrás volver a
+                      invitarla o agregarla en cualquier momento.
+                    </p>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setMemberToDelete(null)}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={removingMemberBusy}
+                      onClick={async () => {
+                        setRemovingMemberBusy(true);
+                        try {
+                          await onRemoveMember(memberToDelete.uid);
+                          setMemberToDelete(null);
+                        } finally {
+                          setRemovingMemberBusy(false);
+                        }
+                      }}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#FF3B30] hover:bg-[#e03228] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      {removingMemberBusy ? 'Eliminando...' : 'Eliminar'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Confirm Delete Task Modal */}
+            {taskToDelete && (
+              <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+                <div className="ios-modal-card max-w-sm w-full p-6 space-y-4 text-center">
+                  <div className="space-y-1.5">
+                    <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">¿Eliminar esta tarea?</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Se eliminará &ldquo;{taskToDelete.title}&rdquo; del tablero de funciones del
+                      equipo.
+                    </p>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setTaskToDelete(null)}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteTask}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#FF3B30] hover:bg-[#e03228] text-white text-sm font-semibold cursor-pointer"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Create / Join Team Sub-modal inside Teamspace */}
             {teamModal !== 'none' && (
-              <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
+              <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+                <div className="ios-modal-card max-w-sm w-full p-6">
                   {teamModal === 'create' ? (
                     <>
-                      <h3 className="text-base font-bold text-slate-900">Crear Equipo Nuevo</h3>
-                      <p className="text-xs text-slate-500 mt-1">
+                      <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">Crear Equipo Nuevo</h3>
+                      <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                         Crea un espacio compartido con su propio código de invitación y checklists.
                       </p>
-                      <div className="mt-4 space-y-3">
+                      <div className="mt-4 space-y-2.5">
                         <input
                           type="text"
                           placeholder="Nombre del equipo (ej. Visitas PDV Centro)"
                           value={newTeamName}
                           onChange={(e) => setNewTeamName(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm gc-focus"
+                          className="w-full ios-input px-3.5 py-2.5 text-sm"
                         />
                         <input
                           type="text"
                           placeholder="Empresa (opcional)"
                           value={newTeamCompany}
                           onChange={(e) => setNewTeamCompany(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm gc-focus"
+                          className="w-full ios-input px-3.5 py-2.5 text-sm"
                         />
                       </div>
                       {teamModalError && (
-                        <p className="mt-2 text-xs text-red-600">{teamModalError}</p>
+                        <p className="mt-2 text-xs text-[#FF3B30]">{teamModalError}</p>
                       )}
                       <div className="mt-5 flex gap-2">
                         <button
                           type="button"
                           onClick={() => setTeamModal('none')}
-                          className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                          className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -1991,7 +3479,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                               setTeamModalBusy(false);
                             }
                           }}
-                          className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
+                          className="flex-1 py-2.5 rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
                         >
                           {teamModalBusy ? 'Creando...' : 'Crear'}
                         </button>
@@ -1999,8 +3487,8 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <h3 className="text-base font-bold text-slate-900">Unirse a un equipo</h3>
-                      <p className="text-xs text-slate-500 mt-1">
+                      <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">Unirse a un equipo</h3>
+                      <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                         Pega el código de invitación compartido por el administrador del equipo.
                       </p>
                       <input
@@ -2008,16 +3496,16 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                         placeholder="Ej. A7K9P2QX"
                         value={joinCodeDraft}
                         onChange={(e) => setJoinCodeDraft(e.target.value.toUpperCase())}
-                        className="mt-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular uppercase tracking-wider gc-focus"
+                        className="mt-4 w-full ios-input px-3.5 py-2.5 text-sm font-mono-tabular uppercase tracking-wider"
                       />
                       {teamModalError && (
-                        <p className="mt-2 text-xs text-red-600">{teamModalError}</p>
+                        <p className="mt-2 text-xs text-[#FF3B30]">{teamModalError}</p>
                       )}
                       <div className="mt-5 flex gap-2">
                         <button
                           type="button"
                           onClick={() => setTeamModal('none')}
-                          className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                          className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -2041,7 +3529,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                               setTeamModalBusy(false);
                             }
                           }}
-                          className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
+                          className="flex-1 py-2.5 rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
                         >
                           {teamModalBusy ? 'Buscando...' : 'Unirse'}
                         </button>
@@ -2472,15 +3960,16 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
             {infoSheetOpen && (
               <div
                 onClick={() => setInfoSheetOpen(false)}
-                className="fixed inset-0 z-60 bg-black/60 flex items-end justify-center"
+                className="fixed inset-0 z-60 ios-modal-backdrop flex items-end justify-center"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md rounded-t-3xl bg-white text-slate-900 p-4 pb-6 space-y-3 shadow-2xl max-h-[75vh] overflow-y-auto"
+                  className="w-full max-w-md rounded-t-[28px] ios-sheet-card text-slate-900 px-4 pt-2.5 pb-6 space-y-3 max-h-[75vh] overflow-y-auto"
                 >
+                  <div className="ios-grabber" />
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                      <h4 className="text-xs font-bold text-slate-900 truncate">
                         {inspectedCapture.fileName}
                       </h4>
                       <p className="text-[11px] text-slate-500 truncate">
@@ -2490,7 +3979,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setInfoSheetOpen(false)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                      className="w-8 h-8 rounded-full ios-bar-btn-light flex items-center justify-center text-slate-600 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -2558,15 +4047,15 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
 
       {/* Create Project Modal */}
       {showProjectModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3.5">
-            <h3 className="text-base font-bold text-slate-900">Nuevo Proyecto</h3>
+        <div className="fixed inset-0 z-50 ios-modal-backdrop flex items-center justify-center p-4">
+          <div className="ios-modal-card max-w-md w-full p-6 space-y-3.5">
+            <h3 className="text-[17px] font-bold text-slate-900 tracking-tight">Nuevo Proyecto</h3>
             <input
               type="text"
               value={projName}
               onChange={(e) => setProjName(e.target.value)}
               placeholder="Nombre del proyecto (ej. Subestación Norte)"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              className="w-full ios-input px-3.5 py-2.5 text-sm"
             />
             <div className="grid grid-cols-2 gap-2.5">
               <input
@@ -2574,14 +4063,14 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                 value={projCode}
                 onChange={(e) => setProjCode(e.target.value.toUpperCase())}
                 placeholder="Prefijo (ej. SUBN)"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono-tabular"
+                className="ios-input px-3 py-2 text-sm font-mono-tabular"
               />
               <input
                 type="text"
                 value={projClient}
                 onChange={(e) => setProjClient(e.target.value)}
                 placeholder="Cliente (opcional)"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="ios-input px-3 py-2 text-sm"
               />
             </div>
             <input
@@ -2589,22 +4078,23 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
               value={projWebhook}
               onChange={(e) => setProjWebhook(e.target.value)}
               placeholder="Webhook HTTPS de salida (opcional)"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              className="w-full ios-input px-3.5 py-2.5 text-sm"
             />
-            <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs font-medium text-slate-700 leading-snug">
+                Restringir solo a capturas directas de cámara en este proyecto
+              </span>
+              <IosSwitch
                 checked={projStrict}
-                onChange={(e) => setProjStrict(e.target.checked)}
-                className="w-4 h-4 gc-check"
+                onChange={setProjStrict}
+                ariaLabel="Restringir solo a capturas directas de cámara"
               />
-              <span>Restringir solo a capturas directas de cámara en este proyecto</span>
-            </label>
+            </div>
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowProjectModal(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 cursor-pointer"
+                className="flex-1 py-2.5 rounded-full ios-bar-btn-light text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2631,7 +4121,7 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
                     setCreatingProj(false);
                   }
                 }}
-                className="flex-1 py-2.5 rounded-xl gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
+                className="flex-1 py-2.5 rounded-full gc-btn-primary text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {creatingProj ? 'Creando...' : 'Crear proyecto'}
               </button>

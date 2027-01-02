@@ -254,7 +254,7 @@ app.get('/api/maps/geocode', async (req, res) => {
   }
 });
 
-// 2b. Server-side Nearby PDV / Mall Detection (Google Maps Places API New - places:searchNearby)
+// 2b. Server-side Nearby PDV / Mall / Landmark Detection (Google Maps Places API New - places:searchNearby)
 app.post('/api/maps/nearby-pdv', async (req, res) => {
   const {lat, lng} = (req.body || {}) as {lat?: unknown; lng?: unknown};
   const nLat = Number(lat);
@@ -270,6 +270,17 @@ app.post('/api/maps/nearby-pdv', async (req, res) => {
     return;
   }
 
+  const haversineMeters = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+    const R = 6371000;
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  };
+
   try {
     const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
       method: 'POST',
@@ -277,17 +288,17 @@ app.post('/api/maps/nearby-pdv', async (req, res) => {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': mapsKey,
         'X-Goog-FieldMask':
-          'places.id,places.displayName,places.primaryType,places.types,places.shortFormattedAddress,places.containingPlaces',
+          'places.id,places.displayName,places.primaryType,places.types,places.shortFormattedAddress,places.location,places.containingPlaces',
         'X-Goog-Maps-Solution-ID': 'gmp_git_agentskills_v1',
       },
       body: JSON.stringify({
-        maxResultCount: 12,
+        maxResultCount: 18,
         rankPreference: 'DISTANCE',
         languageCode: 'es',
         locationRestriction: {
           circle: {
             center: {latitude: nLat, longitude: nLng},
-            radius: 180.0,
+            radius: 220.0,
           },
         },
       }),
@@ -311,35 +322,52 @@ app.post('/api/maps/nearby-pdv', async (req, res) => {
         primaryType?: string;
         types?: string[];
         shortFormattedAddress?: string;
+        location?: {latitude?: number; longitude?: number};
         containingPlaces?: Array<{name?: string; id?: string}>;
       }>;
     };
 
     const rawPlaces = data.places || [];
     const seen = new Set<string>();
-    const candidates: Array<{name: string; subtitle: string; isMall: boolean; isBrand: boolean}> = [];
+    const candidates: Array<{
+      name: string;
+      subtitle: string;
+      isMall: boolean;
+      isBrand: boolean;
+      distanceM: number;
+    }> = [];
 
     let detectedMallName = '';
     let detectedBrandPlace = '';
 
     for (const p of rawPlaces) {
-      const name = (p.displayName?.text || '').trim();
+      let name = (p.displayName?.text || '').trim();
       if (!name) continue;
+
+      const types = p.types || [];
+      const isFuel = p.primaryType === 'gas_station' || types.includes('gas_station');
+      if (isFuel && /^esso\b/i.test(name) && !/bomba|eds|estaci[oó]n/i.test(name)) {
+        name = `Bomba de ${name}`;
+      }
+
       const lower = name.toLowerCase();
       if (seen.has(lower)) continue;
       seen.add(lower);
 
-      const types = p.types || [];
+      const pLat = typeof p.location?.latitude === 'number' ? p.location.latitude : nLat;
+      const pLng = typeof p.location?.longitude === 'number' ? p.location.longitude : nLng;
+      const distanceM = haversineMeters(nLat, nLng, pLat, pLng);
+
       const isMall =
         p.primaryType === 'shopping_mall' ||
         types.includes('shopping_mall') ||
         /centro comercial|mall|unicentro|plaza|multiplaza|galer[ií]a/i.test(name);
-      const isBrand = /juan valdez|popsy|cookie\s*jaar/i.test(name);
+      const isBrand = /juan valdez|popsy|kokoriko|cookie\s*jaar/i.test(name);
 
-      if (isMall && !detectedMallName) {
+      if (isMall && !detectedMallName && distanceM <= 180) {
         detectedMallName = name;
       }
-      if (isBrand && !detectedBrandPlace) {
+      if (isBrand && !detectedBrandPlace && distanceM <= 120) {
         detectedBrandPlace = name;
       }
 
@@ -348,20 +376,26 @@ app.post('/api/maps/nearby-pdv', async (req, res) => {
         subtitle: (p.shortFormattedAddress || '').trim(),
         isMall,
         isBrand,
+        distanceM,
       });
     }
 
-    // Prioritize exact brand store match, then mall, then closest business
+    candidates.sort((a, b) => a.distanceM - b.distanceM);
+
+    // Prioritize exact close brand store (<=120m), otherwise true closest place/landmark (e.g. Rappi, Bomba de Esso), then mall
+    const ultraClose = candidates[0] && candidates[0].distanceM <= 55 ? candidates[0].name : '';
     const detectedPlaceName =
-      detectedBrandPlace || detectedMallName || candidates[0]?.name || '';
+      detectedBrandPlace || ultraClose || detectedMallName || candidates[0]?.name || '';
 
     res.json({
       detectedPlaceName,
       detectedMallName,
-      nearbyPlaces: candidates.slice(0, 6).map(({name, subtitle, isMall}) => ({
+      nearbyPlaces: candidates.slice(0, 10).map(({name, subtitle, isMall, isBrand, distanceM}) => ({
         name,
         subtitle,
         isMall,
+        isBrand,
+        distanceM,
       })),
     });
   } catch (err) {

@@ -979,3 +979,308 @@ export async function lookupVerificationCode(rawCode: string): Promise<Verificat
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
+
+// =============================================================================
+// Team Management: Direct Member Add/Remove, Store Tasks, and Real-Time Chat
+// =============================================================================
+
+export async function addTeamMemberManually(
+  teamId: string,
+  input: {displayName: string; email?: string; role: Exclude<TeamRole, 'owner'>},
+): Promise<TeamMember> {
+  const memberId = makeSafeId('mbr');
+  const displayName = input.displayName.trim().slice(0, 120) || 'Integrante';
+  const email = (input.email || '').trim().toLowerCase().slice(0, 200);
+  const path = `teams/${teamId}/members/${memberId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      uid: memberId,
+      teamId,
+      displayName,
+      role: input.role,
+      joinedAt: serverTimestamp(),
+    };
+    if (email) payload.email = email;
+    await setDoc(doc(db, 'teams', teamId, 'members', memberId), payload);
+    return {
+      uid: memberId,
+      teamId,
+      displayName,
+      email: email || undefined,
+      role: input.role,
+      joinedAtIso: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeTeamMember(teamId: string, memberId: string): Promise<void> {
+  const path = `teams/${teamId}/members/${memberId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'members', memberId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeTeamMembers(
+  teamId: string,
+  onData: (members: TeamMember[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const q = query(collection(db, 'teams', teamId, 'members'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: TeamMember[] = snap.docs.map((d) => {
+        const raw = d.data() as Record<string, any>;
+        return {
+          uid: raw.uid || d.id,
+          teamId: raw.teamId || teamId,
+          displayName: raw.displayName || 'Integrante',
+          email: raw.email || undefined,
+          role: (raw.role || 'field_tech') as TeamRole,
+          joinedAtIso: raw.joinedAt?.toDate ? raw.joinedAt.toDate().toISOString() : undefined,
+        };
+      });
+      onData(list);
+    },
+    (err) => {
+      console.error('Team members live sync error:', err);
+      onError?.(err);
+    },
+  );
+}
+
+function parseTeamTaskDoc(raw: Record<string, any>, fallbackId: string): import('../types/geocam').TeamTask {
+  return {
+    id: raw.id || fallbackId,
+    teamId: raw.teamId || '',
+    title: raw.title || '',
+    description: raw.description || '',
+    pdvId: raw.pdvId || '',
+    pdvName: raw.pdvName || '',
+    assigneeId: raw.assigneeId || '',
+    assigneeName: raw.assigneeName || '',
+    assigneeEmail: raw.assigneeEmail || '',
+    priority: (raw.priority || 'normal') as import('../types/geocam').TeamTaskPriority,
+    status: (raw.status || 'pending') as import('../types/geocam').TeamTaskStatus,
+    dueDate: raw.dueDate || '',
+    createdBy: raw.createdBy || '',
+    createdByName: raw.createdByName || '',
+    createdAtIso: raw.createdAt?.toDate ? raw.createdAt.toDate().toISOString() : new Date().toISOString(),
+    updatedAtIso: raw.updatedAt?.toDate ? raw.updatedAt.toDate().toISOString() : new Date().toISOString(),
+  };
+}
+
+export function subscribeTeamTasks(
+  teamId: string,
+  onData: (tasks: import('../types/geocam').TeamTask[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const q = query(
+    collection(db, 'teams', teamId, 'tasks'),
+    orderBy('createdAt', 'desc'),
+    limit(100),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => parseTeamTaskDoc(d.data(), d.id)));
+    },
+    (err) => {
+      console.error('Team tasks real-time sync error:', err);
+      onError?.(err);
+    },
+  );
+}
+
+export async function createTeamTask(
+  teamId: string,
+  input: {
+    title: string;
+    description?: string;
+    pdvId?: string;
+    pdvName?: string;
+    assigneeId: string;
+    assigneeName: string;
+    assigneeEmail?: string;
+    priority: import('../types/geocam').TeamTaskPriority;
+    dueDate?: string;
+    createdBy: string;
+    createdByName: string;
+  },
+): Promise<import('../types/geocam').TeamTask> {
+  const id = makeSafeId('tsk');
+  const path = `teams/${teamId}/tasks/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    teamId,
+    title: input.title.trim().slice(0, 140),
+    description: (input.description || '').trim().slice(0, 800),
+    pdvId: (input.pdvId || '').trim().slice(0, 128),
+    pdvName: (input.pdvName || '').trim().slice(0, 140),
+    assigneeId: input.assigneeId.trim().slice(0, 128),
+    assigneeName: input.assigneeName.trim().slice(0, 120),
+    assigneeEmail: (input.assigneeEmail || '').trim().toLowerCase().slice(0, 200),
+    priority: input.priority,
+    status: 'pending',
+    dueDate: (input.dueDate || '').trim().slice(0, 24),
+    createdBy: input.createdBy,
+    createdByName: input.createdByName.trim().slice(0, 120),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'teams', teamId, 'tasks', id), payload);
+    const nowIso = new Date().toISOString();
+    return {
+      id,
+      teamId,
+      title: payload.title as string,
+      description: payload.description as string,
+      pdvId: payload.pdvId as string,
+      pdvName: payload.pdvName as string,
+      assigneeId: payload.assigneeId as string,
+      assigneeName: payload.assigneeName as string,
+      assigneeEmail: payload.assigneeEmail as string,
+      priority: input.priority,
+      status: 'pending',
+      dueDate: payload.dueDate as string,
+      createdBy: input.createdBy,
+      createdByName: payload.createdByName as string,
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTeamTaskStatus(
+  teamId: string,
+  taskId: string,
+  status: import('../types/geocam').TeamTaskStatus,
+): Promise<void> {
+  const path = `teams/${teamId}/tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'teams', teamId, 'tasks', taskId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeamTask(teamId: string, taskId: string): Promise<void> {
+  const path = `teams/${teamId}/tasks/${taskId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'tasks', taskId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function parseTeamMessageDoc(
+  raw: Record<string, any>,
+  fallbackId: string,
+): import('../types/geocam').TeamMessage {
+  return {
+    id: raw.id || fallbackId,
+    teamId: raw.teamId || '',
+    senderId: raw.senderId || '',
+    senderName: raw.senderName || 'Integrante',
+    senderRole: (raw.senderRole || 'field_tech') as TeamRole,
+    recipientId: raw.recipientId || 'ALL',
+    recipientName: raw.recipientName || '',
+    recipientEmail: raw.recipientEmail || '',
+    text: raw.text || '',
+    relatedPdvName: raw.relatedPdvName || '',
+    createdAtIso: raw.createdAt?.toDate ? raw.createdAt.toDate().toISOString() : new Date().toISOString(),
+  };
+}
+
+export function subscribeTeamMessages(
+  teamId: string,
+  onData: (messages: import('../types/geocam').TeamMessage[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const q = query(
+    collection(db, 'teams', teamId, 'messages'),
+    orderBy('createdAt', 'desc'),
+    limit(120),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => parseTeamMessageDoc(d.data(), d.id))
+        .reverse();
+      onData(list);
+    },
+    (err) => {
+      console.error('Team messages real-time sync error:', err);
+      onError?.(err);
+    },
+  );
+}
+
+export async function sendTeamMessage(
+  teamId: string,
+  input: {
+    senderId: string;
+    senderName: string;
+    senderRole: TeamRole;
+    recipientId: string;
+    recipientName?: string;
+    recipientEmail?: string;
+    text: string;
+    relatedPdvName?: string;
+  },
+): Promise<import('../types/geocam').TeamMessage> {
+  const id = makeSafeId('msg');
+  const path = `teams/${teamId}/messages/${id}`;
+  const cleanText = input.text.trim().slice(0, 1000);
+  const payload: Record<string, unknown> = {
+    id,
+    teamId,
+    senderId: input.senderId,
+    senderName: input.senderName.trim().slice(0, 120) || 'Integrante',
+    senderRole: input.senderRole,
+    recipientId: (input.recipientId || 'ALL').trim().slice(0, 128),
+    recipientName: (input.recipientName || '').trim().slice(0, 120),
+    recipientEmail: (input.recipientEmail || '').trim().toLowerCase().slice(0, 200),
+    text: cleanText,
+    relatedPdvName: (input.relatedPdvName || '').trim().slice(0, 140),
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'teams', teamId, 'messages', id), payload);
+    return {
+      id,
+      teamId,
+      senderId: input.senderId,
+      senderName: payload.senderName as string,
+      senderRole: input.senderRole,
+      recipientId: payload.recipientId as string,
+      recipientName: payload.recipientName as string,
+      recipientEmail: payload.recipientEmail as string,
+      text: cleanText,
+      relatedPdvName: payload.relatedPdvName as string,
+      createdAtIso: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteTeamMessage(teamId: string, messageId: string): Promise<void> {
+  const path = `teams/${teamId}/messages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

@@ -16,14 +16,23 @@ export type AppSection =
 export type AppProfileMode = 'manager' | 'leader';
 export type AspectRatioOption = '3:4' | '9:16' | '1:1' | 'full';
 export type CameraFilterOption =
-  | 'none'
+  | 'standard'
   | 'vivid'
+  | 'natural'
+  | 'portrait'
+  | 'neutral'
+  | 'bw'
+  | 'sepia'
+  // Legacy aliases preserved for backward compatibility
+  | 'none'
   | 'warm'
   | 'cool'
-  | 'sepia'
-  | 'bw'
   | 'contrast'
   | 'document';
+
+export type MonoOpticalFilter = 'none' | 'yellow' | 'orange' | 'red' | 'green';
+export type ToneTintOption = 'sepia' | 'blue' | 'purple' | 'green';
+export type ToneStrengthOption = 'soft' | 'strong';
 export type PhotoResolutionOption = 'high' | 'recommended' | 'compact';
 export type TemplateOrientation = 'auto' | 'portrait' | 'landscape';
 export type CoordFormatOption = 'decimal' | 'dms';
@@ -181,6 +190,9 @@ export interface CameraSettings {
   language: 'es' | 'en';
   aspectRatio: AspectRatioOption;
   filter: CameraFilterOption;
+  monoFilter?: MonoOpticalFilter;
+  toneTint?: ToneTintOption;
+  toneStrength?: ToneStrengthOption;
   uiTheme?:
     | 'cookie_mint'
     | 'popsy_magenta'
@@ -199,6 +211,7 @@ export interface NearbyPlaceCandidate {
   isMall?: boolean;
   isBrand?: boolean;
   isRegistered?: boolean;
+  isNearbyMatch?: boolean;
   brandLabel?: string;
   distanceM?: number;
 }
@@ -243,6 +256,42 @@ export interface TeamMember {
   joinedAtIso?: string;
 }
 
+export type TeamTaskPriority = 'normal' | 'high' | 'urgent';
+export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed';
+
+export interface TeamTask {
+  id: string;
+  teamId: string;
+  title: string;
+  description?: string;
+  pdvId?: string;
+  pdvName?: string;
+  assigneeId: string;
+  assigneeName: string;
+  assigneeEmail?: string;
+  priority: TeamTaskPriority;
+  status: TeamTaskStatus;
+  dueDate?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
+}
+
+export interface TeamMessage {
+  id: string;
+  teamId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: TeamRole;
+  recipientId: string; // 'ALL' for team-wide broadcast, or specific member uid
+  recipientName?: string;
+  recipientEmail?: string;
+  text: string;
+  relatedPdvName?: string;
+  createdAtIso: string;
+}
+
 export type AlbumMarca = 'POPSY' | 'JUAN_VALDEZ' | 'POPSY_KOKORIKO' | 'COOKIE_JAAR';
 export type AlbumEstadoFoto = 'PENDIENTE' | 'APROBADA' | 'DEVUELTA' | 'NO_APLICA';
 
@@ -269,6 +318,12 @@ export interface AlbumTeamConfig {
   updatedAtIso?: string;
 }
 
+export interface AlbumPdvLeader {
+  uid?: string;
+  email: string;
+  name: string;
+}
+
 export interface AlbumPdvRecord {
   id: string;
   teamId: string;
@@ -285,6 +340,9 @@ export interface AlbumPdvRecord {
   assignedUserId?: string;
   assignedEmail?: string;
   assignedName?: string;
+  assignedUserIds?: string[];
+  assignedEmails?: string[];
+  assignedNames?: string[];
   pinHash?: string;
   hasPin: boolean;
   active: boolean;
@@ -320,6 +378,8 @@ export interface AlbumPhotoRecord {
   authorName: string;
   assignedEmail?: string;
   assignedUserId?: string;
+  assignedEmails?: string[];
+  assignedUserIds?: string[];
   fechaSubidaIso: string;
 }
 
@@ -540,7 +600,10 @@ export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
   photoCodeLateral: true,
   language: 'es',
   aspectRatio: '3:4',
-  filter: 'none',
+  filter: 'standard',
+  monoFilter: 'none',
+  toneTint: 'sepia',
+  toneStrength: 'strong',
   uiTheme: 'cookie_mint',
   appIconColor: 'verde',
 };

@@ -1,18 +1,17 @@
-export const CURRENT_APP_VERSION = '2.6.12';
-export const CURRENT_BUILD_ID = '20270101.09';
+export const CURRENT_APP_VERSION = '2.6.16';
+export const CURRENT_BUILD_ID = '20270102.03';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Selector obligatorio de perfil al iniciar (Líder de Punto o Gerente), cámara más limpia con filtros en vivo y relación de aspecto, nomenclatura colombiana completa, selector moderno de lugares cercanos conectado a tus tiendas registradas y nuevo módulo Generar Plantillas en el Álbum de Fotos (Popsy, Juan Valdez y Popsy + Kokoriko).';
+  'Estilo visual completo estilo Apple iOS extendido a todos los menús, barra lateral, tarjetas, paneles deslizables, interruptores y ventanas de toda la aplicación, conservando 100% de las funciones y tu color de identidad.';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se agregó: selección de perfil al iniciar (Líder de Punto / Usuario o Gerente / Administrador) para mantener la interfaz limpia según el rol.',
-  'Se mejoró: cámara sin código de foto visible en pantalla (se estampa en la foto guardada), botón rápido de relación de aspecto (Full, 3:4, 9:16, 1:1), capas de filtro fotográfico en vivo y Plantillas en el menú lateral.',
-  'Se mejoró: nomenclatura vial completa, selector desplegable moderno de lugares cercanos con coordenadas ocultables y detección automática del punto de venta registrado más cercano.',
-  'Se reorganizó: Álbum de Fotos con enfoque principal en tiendas e instrucciones de toma, unidades de negocio Popsy, Juan Valdez y Popsy + Kokoriko, y nuevo módulo Generar Plantillas con instrucciones al final.',
+  'Se mejoró: menú lateral y navegación de escritorio al estilo Apple iOS / iPadOS con vidrio translúcido, íconos en cuadros redondeados e interruptores nativos iOS.',
+  'Se mejoró: todas las pantallas, tarjetas agrupadas, ventanas emergentes y paneles inferiores (Álbum, Equipo, Escáner PDF, Plantillas, Checklists, Asistencia, Ajustes e Informes) con acabado Apple iOS.',
+  'Se conservó: exactamente toda la funcionalidad, flujos, marcas, roles y selector de color personalizado.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

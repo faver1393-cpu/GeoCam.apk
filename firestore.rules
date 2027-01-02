@@ -60,6 +60,14 @@ service cloud.firestore {
       );
     }
 
+    function isValidLongStringList(data, key, maxItems, maxLen) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || (data[key][0] is string && data[key][0].size() <= maxLen))
+      );
+    }
+
     // --- Master Gate Relational Helpers ---
     function isTeamMember(teamId) {
       return isVerifiedUser() && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
@@ -85,7 +93,10 @@ service cloud.firestore {
     }
 
     function isAssignedToRecord(data) {
-      return data.assignedUserId == request.auth.uid || data.assignedEmail == request.auth.token.email.lower();
+      return data.assignedUserId == request.auth.uid ||
+        data.assignedEmail == request.auth.token.email.lower() ||
+        ('assignedUserIds' in data && data.assignedUserIds is list && request.auth.uid in data.assignedUserIds) ||
+        ('assignedEmails' in data && data.assignedEmails is list && request.auth.token.email.lower() in data.assignedEmails);
     }
 
     // --- Validation Blueprints (Anti-Update-Gap) ---
@@ -265,7 +276,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'teamId', 'codigoPdv', 'nombrePdv', 'marca', 'ciudad',
           'direccionOficial', 'codigoPostal', 'lat', 'lng', 'tieneParque', 'palabrasClaveOcr',
-          'assignedUserId', 'assignedEmail', 'assignedName', 'pinHash', 'hasPin',
+          'assignedUserId', 'assignedEmail', 'assignedName',
+          'assignedUserIds', 'assignedEmails', 'assignedNames',
+          'pinHash', 'hasPin',
           'active', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.id == pdvId &&
@@ -283,6 +296,9 @@ service cloud.firestore {
         isOptString(data, 'assignedUserId', 128) &&
         isOptString(data, 'assignedEmail', 200) &&
         isOptString(data, 'assignedName', 120) &&
+        isValidLongStringList(data, 'assignedUserIds', 15, 128) &&
+        isValidLongStringList(data, 'assignedEmails', 15, 200) &&
+        isValidLongStringList(data, 'assignedNames', 15, 120) &&
         isOptString(data, 'pinHash', 64) &&
         data.hasPin is bool &&
         data.active is bool &&
@@ -299,6 +315,7 @@ service cloud.firestore {
           'driveFileId', 'driveUrl', 'rotacionDeg', 'codigoVerificacion', 'gps',
           'plusCode', 'precisionGpsM', 'origenApp', 'anchoPx', 'altoPx',
           'authorId', 'authorName', 'assignedEmail', 'assignedUserId',
+          'assignedEmails', 'assignedUserIds',
           'fechaSubidaIso', 'createdAt', 'updatedAt'
         ]) &&
         data.id == photoId &&
@@ -327,6 +344,8 @@ service cloud.firestore {
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
         isOptString(data, 'assignedEmail', 200) &&
         isOptString(data, 'assignedUserId', 128) &&
+        isValidLongStringList(data, 'assignedEmails', 15, 200) &&
+        isValidLongStringList(data, 'assignedUserIds', 15, 128) &&
         data.fechaSubidaIso is string && data.fechaSubidaIso.size() >= 1 && data.fechaSubidaIso.size() <= 40 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -363,6 +382,43 @@ service cloud.firestore {
         isOptNumber(data, 'lng') &&
         isOptString(data, 'address', 300) &&
         isOptString(data, 'projectName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTeamTask(data, teamId, taskId) {
+      return data.keys().hasAll(['id', 'teamId', 'title', 'assigneeId', 'assigneeName', 'priority', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'title', 'description', 'pdvId', 'pdvName', 'assigneeId', 'assigneeName', 'assigneeEmail', 'priority', 'status', 'dueDate', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+        data.id == taskId &&
+        data.teamId == teamId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        isOptString(data, 'description', 800) &&
+        isOptString(data, 'pdvId', 128) &&
+        isOptString(data, 'pdvName', 140) &&
+        data.assigneeId is string && data.assigneeId.size() >= 1 && data.assigneeId.size() <= 128 &&
+        data.assigneeName is string && data.assigneeName.size() >= 1 && data.assigneeName.size() <= 120 &&
+        isOptString(data, 'assigneeEmail', 200) &&
+        data.priority in ['normal', 'high', 'urgent'] &&
+        data.status in ['pending', 'in_progress', 'completed'] &&
+        isOptString(data, 'dueDate', 24) &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMessage(data, teamId, messageId) {
+      return data.keys().hasAll(['id', 'teamId', 'senderId', 'senderName', 'senderRole', 'recipientId', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'senderId', 'senderName', 'senderRole', 'recipientId', 'recipientName', 'recipientEmail', 'text', 'relatedPdvName', 'createdAt']) &&
+        data.id == messageId &&
+        data.teamId == teamId &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderRole in ['owner', 'admin', 'supervisor', 'field_tech'] &&
+        data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+        isOptString(data, 'recipientName', 120) &&
+        isOptString(data, 'recipientEmail', 200) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        isOptString(data, 'relatedPdvName', 140) &&
         data.createdAt is timestamp;
     }
 
@@ -447,7 +503,7 @@ service cloud.firestore {
           incoming().teamId == existing().teamId &&
           incoming().joinedAt == existing().joinedAt && (
             isAdmin() ||
-            (isTeamManager(teamId) && existing().role != 'owner' && incoming().role != 'owner' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName'])) ||
+            (isTeamManager(teamId) && existing().role != 'owner' && incoming().role != 'owner' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'email'])) ||
             (request.auth.uid == memberId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email']) && (!('email' in incoming()) || incoming().email == request.auth.token.email.lower()))
           );
         allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (
@@ -618,7 +674,9 @@ service cloud.firestore {
             // Action: Manager/Supervisor updates store info, assignment, or optional PIN
             (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly([
               'codigoPdv', 'nombrePdv', 'marca', 'ciudad', 'direccionOficial', 'codigoPostal',
-              'tieneParque', 'palabrasClaveOcr', 'assignedUserId', 'assignedEmail', 'assignedName',
+              'lat', 'lng', 'tieneParque', 'palabrasClaveOcr',
+              'assignedUserId', 'assignedEmail', 'assignedName',
+              'assignedUserIds', 'assignedEmails', 'assignedNames',
               'pinHash', 'hasPin', 'active', 'updatedAt'
             ])) ||
             // Action: Assigned store leader sets/updates/removes optional PIN on their own store
@@ -690,6 +748,53 @@ service cloud.firestore {
           (isTeamSupervisorOrAbove(teamId) || isAdmin());
         allow update: if false;
         allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(emissionId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3j. Team Tasks & Store Functions (Assigned by Manager/Supervisor; Status Updated by Assignee)
+      match /tasks/{taskId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(taskId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(taskId) &&
+          isValidTeamTask(incoming(), teamId, taskId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isTeamSupervisorOrAbove(teamId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(taskId) &&
+          isValidTeamTask(incoming(), teamId, taskId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'pdvId', 'pdvName', 'assigneeId', 'assigneeName', 'assigneeEmail',
+              'priority', 'status', 'dueDate', 'updatedAt'
+            ])) ||
+            (isTeamMember(teamId) && (
+              existing().assigneeId == request.auth.uid ||
+              (('assigneeEmail' in existing()) && existing().assigneeEmail.size() > 0 && request.auth.token.email != null && existing().assigneeEmail.lower() == request.auth.token.email.lower())
+            ) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(taskId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3k. Real-Time Team Chat & Direct Messages (Immutable once sent; sender or manager can delete)
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(messageId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(messageId) &&
+          isValidTeamMessage(incoming(), teamId, messageId) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isTeamMember(teamId) || isAdmin());
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(messageId) && (
+          isAdmin() ||
+          isTeamManager(teamId) ||
+          (isTeamMember(teamId) && existing().senderId == request.auth.uid)
+        );
       }
     }
 

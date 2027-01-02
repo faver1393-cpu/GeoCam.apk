@@ -117,9 +117,10 @@ interface CameraViewProps {
   } | null;
   onClearChecklistBinding?: () => void;
   albumBinding?: {
+    pdvId?: string;
     codigoPdv: string;
     nombrePdv: string;
-    marca: 'POPSY' | 'JUAN_VALDEZ';
+    marca: 'POPSY' | 'JUAN_VALDEZ' | 'COOKIE_JAAR';
     ranura: string;
   } | null;
   onClearAlbumBinding?: () => void;

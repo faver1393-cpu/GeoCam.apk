@@ -40,6 +40,10 @@ service cloud.firestore {
       return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
     }
 
+    function isValidPeriodo(p) {
+      return p is string && p.size() == 7 && p.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
     function isOptString(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
@@ -78,6 +82,10 @@ service cloud.firestore {
         getTeamMemberRole(teamId) == 'admin' ||
         getTeamMemberRole(teamId) == 'supervisor'
       );
+    }
+
+    function isAssignedToRecord(data) {
+      return data.assignedUserId == request.auth.uid || data.assignedEmail == request.auth.token.email.lower();
     }
 
     // --- Validation Blueprints (Anti-Update-Gap) ---
@@ -123,11 +131,12 @@ service cloud.firestore {
 
     function isValidTeamMember(data, teamId, memberId) {
       return data.keys().hasAll(['uid', 'teamId', 'displayName', 'role', 'joinedAt']) &&
-        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'email', 'role', 'joinedAt']) &&
         data.uid == memberId &&
         isValidId(data.uid) &&
         data.teamId == teamId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isOptString(data, 'email', 200) &&
         data.role in ['owner', 'admin', 'supervisor', 'field_tech'] &&
         data.joinedAt is timestamp;
     }
@@ -234,6 +243,109 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAlbumConfig(data, teamId, configId) {
+      return data.keys().hasAll(['id', 'teamId', 'tituloPortadaDefault', 'periodoActivo', 'ventanaAbierta', 'modoEstrictoHorizontal', 'permitirEliminarLider', 'permitirPinLider', 'slots', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'tituloPortadaDefault', 'periodoActivo', 'ventanaAbierta', 'modoEstrictoHorizontal', 'permitirEliminarLider', 'permitirPinLider', 'slots', 'updatedBy', 'updatedAt']) &&
+        configId == 'settings' &&
+        data.id == 'settings' &&
+        data.teamId == teamId &&
+        data.tituloPortadaDefault is string && data.tituloPortadaDefault.size() >= 1 && data.tituloPortadaDefault.size() <= 140 &&
+        isValidPeriodo(data.periodoActivo) &&
+        data.ventanaAbierta is bool &&
+        data.modoEstrictoHorizontal is bool &&
+        data.permitirEliminarLider is bool &&
+        data.permitirPinLider is bool &&
+        data.slots is list && data.slots.size() >= 1 && data.slots.size() <= 20 && data.slots[0] is map &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAlbumPdv(data, teamId, pdvId) {
+      return data.keys().hasAll(['id', 'teamId', 'codigoPdv', 'nombrePdv', 'marca', 'ciudad', 'tieneParque', 'hasPin', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'codigoPdv', 'nombrePdv', 'marca', 'ciudad',
+          'direccionOficial', 'codigoPostal', 'tieneParque', 'palabrasClaveOcr',
+          'assignedUserId', 'assignedEmail', 'assignedName', 'pinHash', 'hasPin',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == pdvId &&
+        data.teamId == teamId &&
+        data.codigoPdv is string && data.codigoPdv.size() >= 1 && data.codigoPdv.size() <= 40 &&
+        data.nombrePdv is string && data.nombrePdv.size() >= 1 && data.nombrePdv.size() <= 140 &&
+        data.marca in ['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] &&
+        data.ciudad is string && data.ciudad.size() <= 80 &&
+        isOptString(data, 'direccionOficial', 240) &&
+        isOptString(data, 'codigoPostal', 24) &&
+        data.tieneParque is bool &&
+        isOptString(data, 'palabrasClaveOcr', 300) &&
+        isOptString(data, 'assignedUserId', 128) &&
+        isOptString(data, 'assignedEmail', 200) &&
+        isOptString(data, 'assignedName', 120) &&
+        isOptString(data, 'pinHash', 64) &&
+        data.hasPin is bool &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAlbumPhoto(data, teamId, photoId) {
+      return data.keys().hasAll(['id', 'teamId', 'pdvId', 'codigoPdv', 'nombrePdv', 'marca', 'periodo', 'ranura', 'estado', 'authorId', 'authorName', 'fechaSubidaIso', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'pdvId', 'codigoPdv', 'nombrePdv', 'marca', 'periodo',
+          'ranura', 'estado', 'observacion', 'observacionAdmin', 'thumbnailDataUrl',
+          'driveFileId', 'driveUrl', 'rotacionDeg', 'codigoVerificacion', 'gps',
+          'plusCode', 'precisionGpsM', 'origenApp', 'anchoPx', 'altoPx',
+          'authorId', 'authorName', 'assignedEmail', 'assignedUserId',
+          'fechaSubidaIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == photoId &&
+        data.teamId == teamId &&
+        isValidId(data.pdvId) &&
+        data.codigoPdv is string && data.codigoPdv.size() >= 1 && data.codigoPdv.size() <= 40 &&
+        data.nombrePdv is string && data.nombrePdv.size() >= 1 && data.nombrePdv.size() <= 140 &&
+        data.marca in ['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] &&
+        isValidPeriodo(data.periodo) &&
+        data.ranura is string && data.ranura.size() >= 1 && data.ranura.size() <= 120 &&
+        data.estado in ['PENDIENTE', 'APROBADA', 'DEVUELTA', 'NO_APLICA'] &&
+        isOptString(data, 'observacion', 600) &&
+        isOptString(data, 'observacionAdmin', 600) &&
+        isOptString(data, 'thumbnailDataUrl', 320000) &&
+        isOptString(data, 'driveFileId', 180) &&
+        isOptString(data, 'driveUrl', 500) &&
+        isOptNumber(data, 'rotacionDeg') &&
+        isOptString(data, 'codigoVerificacion', 40) &&
+        isOptString(data, 'gps', 120) &&
+        isOptString(data, 'plusCode', 40) &&
+        isOptNumber(data, 'precisionGpsM') &&
+        (!('origenApp' in data) || data.origenApp in ['GEOCAM', 'ARCHIVO']) &&
+        isOptNumber(data, 'anchoPx') &&
+        isOptNumber(data, 'altoPx') &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        isOptString(data, 'assignedEmail', 200) &&
+        isOptString(data, 'assignedUserId', 128) &&
+        data.fechaSubidaIso is string && data.fechaSubidaIso.size() >= 1 && data.fechaSubidaIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAlbumEmission(data, teamId, emissionId) {
+      return data.keys().hasAll(['id', 'teamId', 'periodo', 'titulo', 'nombreArchivo', 'totalDiapositivas', 'emitidaPorUid', 'emitidaPorNombre', 'fechaEmisionIso', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'periodo', 'titulo', 'nombreArchivo', 'driveUrl', 'totalDiapositivas', 'emitidaPorUid', 'emitidaPorNombre', 'fechaEmisionIso', 'createdAt']) &&
+        data.id == emissionId &&
+        data.teamId == teamId &&
+        isValidPeriodo(data.periodo) &&
+        data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 140 &&
+        data.nombreArchivo is string && data.nombreArchivo.size() >= 1 && data.nombreArchivo.size() <= 180 &&
+        isOptString(data, 'driveUrl', 500) &&
+        data.totalDiapositivas is number && data.totalDiapositivas >= 0 && data.totalDiapositivas <= 500 &&
+        isValidId(data.emitidaPorUid) &&
+        data.emitidaPorNombre is string && data.emitidaPorNombre.size() >= 1 && data.emitidaPorNombre.size() <= 120 &&
+        data.fechaEmisionIso is string && data.fechaEmisionIso.size() >= 1 && data.fechaEmisionIso.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
     function isValidVerificationRecord(data, photoCode) {
       return data.keys().hasAll(['photoCode', 'authorId', 'sha256', 'source', 'mediaType', 'networkTimeIso', 'createdAt']) &&
         data.keys().hasOnly(['photoCode', 'authorId', 'sha256', 'source', 'mediaType', 'networkTimeIso', 'clockDriftSec', 'lat', 'lng', 'address', 'projectName', 'createdAt']) &&
@@ -334,7 +446,7 @@ service cloud.firestore {
           incoming().joinedAt == existing().joinedAt && (
             isAdmin() ||
             (isTeamManager(teamId) && existing().role != 'owner' && incoming().role != 'owner' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName'])) ||
-            (request.auth.uid == memberId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']))
+            (request.auth.uid == memberId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email']) && (!('email' in incoming()) || incoming().email == request.auth.token.email.lower()))
           );
         allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (
           isAdmin() ||
@@ -452,6 +564,130 @@ service cloud.firestore {
             ) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedSteps', 'stepsJson', 'updatedAt']))
           );
         allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(checklistId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3f. Native Photo Album Configuration (Editable Slots & Period Policy)
+      match /albumConfig/{configId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && configId == 'settings' && (isTeamMember(teamId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerifiedUser() && isValidId(teamId) && configId == 'settings' &&
+          isValidAlbumConfig(incoming(), teamId, configId) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          (isTeamSupervisorOrAbove(teamId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(teamId) && configId == 'settings' &&
+          isValidAlbumConfig(incoming(), teamId, configId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly(['tituloPortadaDefault', 'periodoActivo', 'ventanaAbierta', 'modoEstrictoHorizontal', 'permitirEliminarLider', 'permitirPinLider', 'slots', 'updatedBy', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && configId == 'settings' && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3g. Native Photo Album PDVs (Strict Store Isolation: Admins see all, Leaders see ONLY assigned stores)
+      match /albumPdvs/{pdvId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(pdvId) && (
+          isAdmin() ||
+          isTeamSupervisorOrAbove(teamId) ||
+          (isTeamMember(teamId) && isAssignedToRecord(existing()))
+        );
+        allow list: if isVerifiedUser() && isValidId(teamId) && (
+          isAdmin() ||
+          isTeamSupervisorOrAbove(teamId) ||
+          (isTeamMember(teamId) && isAssignedToRecord(resource.data))
+        );
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(pdvId) &&
+          isValidAlbumPdv(incoming(), teamId, pdvId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isTeamSupervisorOrAbove(teamId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(pdvId) &&
+          isValidAlbumPdv(incoming(), teamId, pdvId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            // Action: Manager/Supervisor updates store info, assignment, or optional PIN
+            (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'codigoPdv', 'nombrePdv', 'marca', 'ciudad', 'direccionOficial', 'codigoPostal',
+              'tieneParque', 'palabrasClaveOcr', 'assignedUserId', 'assignedEmail', 'assignedName',
+              'pinHash', 'hasPin', 'active', 'updatedAt'
+            ])) ||
+            // Action: Assigned store leader sets/updates/removes optional PIN on their own store
+            (isTeamMember(teamId) && isAssignedToRecord(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'hasPin', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(pdvId) && (isTeamManager(teamId) || isAdmin());
+      }
+
+      // 3h. Native Photo Album Monthly Evidence Photos (Store Isolated + Approval Terminal State Lock)
+      match /albumPhotos/{photoId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(photoId) && (
+          isAdmin() ||
+          isTeamSupervisorOrAbove(teamId) ||
+          (isTeamMember(teamId) && (existing().authorId == request.auth.uid || isAssignedToRecord(existing())))
+        );
+        allow list: if isVerifiedUser() && isValidId(teamId) && (
+          isAdmin() ||
+          isTeamSupervisorOrAbove(teamId) ||
+          (isTeamMember(teamId) && (resource.data.authorId == request.auth.uid || isAssignedToRecord(resource.data)))
+        );
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(photoId) &&
+          isValidAlbumPhoto(incoming(), teamId, photoId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/albumPdvs/$(incoming().pdvId)) && (
+            isAdmin() ||
+            isTeamSupervisorOrAbove(teamId) ||
+            (isTeamMember(teamId) && incoming().estado in ['PENDIENTE', 'NO_APLICA'] &&
+              isAssignedToRecord(get(/databases/$(database)/documents/teams/$(teamId)/albumPdvs/$(incoming().pdvId)).data))
+          );
+        allow update: if isVerifiedUser() && isValidId(teamId) && isValidId(photoId) &&
+          isValidAlbumPhoto(incoming(), teamId, photoId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().pdvId == existing().pdvId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            // Action: Supervisor/Manager reviews, approves, returns, or links Drive backup
+            (isTeamSupervisorOrAbove(teamId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'estado', 'observacion', 'observacionAdmin', 'ranura', 'thumbnailDataUrl',
+              'driveFileId', 'driveUrl', 'rotacionDeg', 'anchoPx', 'altoPx', 'updatedAt'
+            ])) ||
+            // Action: Assigned store leader replaces returned/pending photo or attaches Drive URL (cannot self-approve or alter approved)
+            (isTeamMember(teamId) && existing().estado != 'APROBADA' && incoming().estado in ['PENDIENTE', 'NO_APLICA'] &&
+              (existing().authorId == request.auth.uid || isAssignedToRecord(existing())) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'estado', 'observacion', 'thumbnailDataUrl', 'driveFileId', 'driveUrl',
+                'rotacionDeg', 'anchoPx', 'altoPx', 'updatedAt'
+              ]))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(photoId) && (
+          isAdmin() ||
+          isTeamSupervisorOrAbove(teamId) ||
+          (isTeamMember(teamId) && existing().estado != 'APROBADA' && (existing().authorId == request.auth.uid || isAssignedToRecord(existing())))
+        );
+      }
+
+      // 3i. Native Photo Album Monthly Emissions (Immutable Audit Log)
+      match /albumEmissions/{emissionId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(emissionId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isVerifiedUser() && isValidId(teamId) && (isTeamMember(teamId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(teamId) && isValidId(emissionId) &&
+          isValidAlbumEmission(incoming(), teamId, emissionId) &&
+          incoming().emitidaPorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isTeamSupervisorOrAbove(teamId) || isAdmin());
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(emissionId) && (isTeamManager(teamId) || isAdmin());
       }
     }
 

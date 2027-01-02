@@ -34,12 +34,13 @@
     },
     "TeamMember": {
       "title": "TeamMember",
-      "description": "Membership record with RBAC role inside a Teamspace.",
+      "description": "Membership record with RBAC role and verified email inside a Teamspace.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
         "role": { "type": "string", "enum": ["owner", "admin", "supervisor", "field_tech"] },
         "joinedAt": { "type": "string", "format": "date-time" }
       },
@@ -184,6 +185,108 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["inviteCode", "teamId", "teamName", "ownerId", "createdAt"]
+    },
+    "AlbumConfig": {
+      "title": "AlbumConfig",
+      "description": "Team-level Photo Album configuration including editable photo slots and active period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32, "pattern": "^settings$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tituloPortadaDefault": { "type": "string", "maxLength": 140 },
+        "periodoActivo": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "ventanaAbierta": { "type": "boolean" },
+        "modoEstrictoHorizontal": { "type": "boolean" },
+        "permitirEliminarLider": { "type": "boolean" },
+        "permitirPinLider": { "type": "boolean" },
+        "slots": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "tituloPortadaDefault", "periodoActivo", "ventanaAbierta", "modoEstrictoHorizontal", "permitirEliminarLider", "permitirPinLider", "slots", "updatedBy", "updatedAt"]
+    },
+    "AlbumPdv": {
+      "title": "AlbumPdv",
+      "description": "Point of Sale (store) record managed by Teamspace admin, assigned by Google email/UID with optional SHA-256 PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoPdv": { "type": "string", "maxLength": 40 },
+        "nombrePdv": { "type": "string", "maxLength": 140 },
+        "marca": { "type": "string", "enum": ["POPSY", "JUAN_VALDEZ", "COOKIE_JAAR"] },
+        "ciudad": { "type": "string", "maxLength": 80 },
+        "direccionOficial": { "type": "string", "maxLength": 240 },
+        "codigoPostal": { "type": "string", "maxLength": 24 },
+        "tieneParque": { "type": "boolean" },
+        "palabrasClaveOcr": { "type": "string", "maxLength": 300 },
+        "assignedUserId": { "type": "string", "maxLength": 128 },
+        "assignedEmail": { "type": "string", "maxLength": 200 },
+        "assignedName": { "type": "string", "maxLength": 120 },
+        "pinHash": { "type": "string", "maxLength": 64 },
+        "hasPin": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "codigoPdv", "nombrePdv", "marca", "ciudad", "tieneParque", "hasPin", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AlbumPhoto": {
+      "title": "AlbumPhoto",
+      "description": "Monthly Photo Album evidence submission linked to a store PDV, slot, approval workflow, and optional Drive backup.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pdvId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoPdv": { "type": "string", "maxLength": 40 },
+        "nombrePdv": { "type": "string", "maxLength": 140 },
+        "marca": { "type": "string", "enum": ["POPSY", "JUAN_VALDEZ", "COOKIE_JAAR"] },
+        "periodo": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "ranura": { "type": "string", "maxLength": 120 },
+        "estado": { "type": "string", "enum": ["PENDIENTE", "APROBADA", "DEVUELTA", "NO_APLICA"] },
+        "observacion": { "type": "string", "maxLength": 600 },
+        "observacionAdmin": { "type": "string", "maxLength": 600 },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 320000 },
+        "driveFileId": { "type": "string", "maxLength": 180 },
+        "driveUrl": { "type": "string", "maxLength": 500 },
+        "rotacionDeg": { "type": "number" },
+        "codigoVerificacion": { "type": "string", "maxLength": 40 },
+        "gps": { "type": "string", "maxLength": 120 },
+        "plusCode": { "type": "string", "maxLength": 40 },
+        "precisionGpsM": { "type": "number" },
+        "origenApp": { "type": "string", "enum": ["GEOCAM", "ARCHIVO"] },
+        "anchoPx": { "type": "number" },
+        "altoPx": { "type": "number" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "assignedEmail": { "type": "string", "maxLength": 200 },
+        "assignedUserId": { "type": "string", "maxLength": 128 },
+        "fechaSubidaIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "pdvId", "codigoPdv", "nombrePdv", "marca", "periodo", "ranura", "estado", "authorId", "authorName", "fechaSubidaIso", "createdAt", "updatedAt"]
+    },
+    "AlbumEmission": {
+      "title": "AlbumEmission",
+      "description": "Immutable audit record of monthly PowerPoint closing emissions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodo": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "titulo": { "type": "string", "maxLength": 140 },
+        "nombreArchivo": { "type": "string", "maxLength": 180 },
+        "driveUrl": { "type": "string", "maxLength": 500 },
+        "totalDiapositivas": { "type": "number" },
+        "emitidaPorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emitidaPorNombre": { "type": "string", "maxLength": 120 },
+        "fechaEmisionIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teamId", "periodo", "titulo", "nombreArchivo", "totalDiapositivas", "emitidaPorUid", "emitidaPorNombre", "fechaEmisionIso", "createdAt"]
     }
   },
   "firestore": {
@@ -218,6 +321,22 @@
     "/teams/{teamId}/checklists/{checklistId}": {
       "schema": { "$ref": "#/entities/ChecklistRun" },
       "description": "Field inspection checklists with photo checkpoints."
+    },
+    "/teams/{teamId}/albumConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AlbumConfig" },
+      "description": "Team Photo Album settings and editable photo slots."
+    },
+    "/teams/{teamId}/albumPdvs/{pdvId}": {
+      "schema": { "$ref": "#/entities/AlbumPdv" },
+      "description": "Store PDV directory with email/UID assignments and optional hashed PINs."
+    },
+    "/teams/{teamId}/albumPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/AlbumPhoto" },
+      "description": "Monthly Photo Album submissions with review workflow and Drive backup URLs."
+    },
+    "/teams/{teamId}/albumEmissions/{emissionId}": {
+      "schema": { "$ref": "#/entities/AlbumEmission" },
+      "description": "Immutable closing PowerPoint emission history."
     },
     "/verificationLedger/{photoCode}": {
       "schema": { "$ref": "#/entities/VerificationRecord" },

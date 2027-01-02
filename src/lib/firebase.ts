@@ -298,6 +298,7 @@ export async function ensureUserProfileAndTeam(user: User): Promise<{
       uid: user.uid,
       teamId,
       displayName,
+      email: (user.email || '').trim().toLowerCase().slice(0, 200),
       role: 'owner',
       joinedAt: serverTimestamp(),
     });
@@ -394,6 +395,7 @@ export async function createNewTeamspace(user: User, teamNameRaw: string, compan
       uid: user.uid,
       teamId,
       displayName,
+      email: (user.email || '').trim().toLowerCase().slice(0, 200),
       role: 'owner',
       joinedAt: serverTimestamp(),
     });
@@ -455,9 +457,14 @@ export async function joinTeamByInviteCode(user: User, rawCode: string): Promise
         uid: user.uid,
         teamId,
         displayName,
+        email: (user.email || '').trim().toLowerCase().slice(0, 200),
         role: 'field_tech',
         joinedAt: serverTimestamp(),
       });
+    } else if (!memberSnap.data().email && user.email) {
+      await updateDoc(memberRef, {
+        email: user.email.trim().toLowerCase().slice(0, 200),
+      }).catch(() => {});
     }
 
     const userRef = doc(db, 'users', user.uid);
@@ -557,6 +564,13 @@ export async function loadTeamWorkspaceData(teamId: string): Promise<{
     const members = membersSnap.docs.map((d) => d.data() as TeamMember);
     const currentUser = auth.currentUser;
     const myMember = members.find((m) => m.uid === currentUser?.uid);
+    if (currentUser && myMember && !myMember.email && currentUser.email) {
+      const normalizedEmail = currentUser.email.trim().toLowerCase().slice(0, 200);
+      myMember.email = normalizedEmail;
+      updateDoc(doc(db, 'teams', teamId, 'members', currentUser.uid), {
+        email: normalizedEmail,
+      }).catch(() => {});
+    }
     const isManagerOrAdmin =
       myMember?.role === 'owner' ||
       myMember?.role === 'admin' ||

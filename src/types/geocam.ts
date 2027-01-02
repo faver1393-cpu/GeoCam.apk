@@ -225,8 +225,100 @@ export interface TeamMember {
   uid: string;
   teamId: string;
   displayName: string;
+  email?: string;
   role: TeamRole;
   joinedAtIso?: string;
+}
+
+export type AlbumMarca = 'POPSY' | 'JUAN_VALDEZ' | 'COOKIE_JAAR';
+export type AlbumEstadoFoto = 'PENDIENTE' | 'APROBADA' | 'DEVUELTA' | 'NO_APLICA';
+
+export interface AlbumSlotDefinition {
+  id: string;
+  ranura: string;
+  shortLabel: string;
+  required: boolean;
+  hint: string;
+  recommendedOrientation: 'horizontal' | 'any';
+}
+
+export interface AlbumTeamConfig {
+  id: 'settings';
+  teamId: string;
+  tituloPortadaDefault: string;
+  periodoActivo: string;
+  ventanaAbierta: boolean;
+  modoEstrictoHorizontal: boolean;
+  permitirEliminarLider: boolean;
+  permitirPinLider: boolean;
+  slots: AlbumSlotDefinition[];
+  updatedBy?: string;
+  updatedAtIso?: string;
+}
+
+export interface AlbumPdvRecord {
+  id: string;
+  teamId: string;
+  codigoPdv: string;
+  nombrePdv: string;
+  marca: AlbumMarca;
+  ciudad: string;
+  direccionOficial?: string;
+  codigoPostal?: string;
+  tieneParque: boolean;
+  palabrasClaveOcr?: string;
+  assignedUserId?: string;
+  assignedEmail?: string;
+  assignedName?: string;
+  pinHash?: string;
+  hasPin: boolean;
+  active: boolean;
+  createdBy: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
+}
+
+export interface AlbumPhotoRecord {
+  id: string;
+  teamId: string;
+  pdvId: string;
+  codigoPdv: string;
+  nombrePdv: string;
+  marca: AlbumMarca;
+  periodo: string;
+  ranura: string;
+  estado: AlbumEstadoFoto;
+  observacion?: string;
+  observacionAdmin?: string;
+  thumbnailDataUrl?: string;
+  driveFileId?: string;
+  driveUrl?: string;
+  rotacionDeg?: number;
+  codigoVerificacion?: string;
+  gps?: string;
+  plusCode?: string;
+  precisionGpsM?: number;
+  origenApp?: 'GEOCAM' | 'ARCHIVO';
+  anchoPx?: number;
+  altoPx?: number;
+  authorId: string;
+  authorName: string;
+  assignedEmail?: string;
+  assignedUserId?: string;
+  fechaSubidaIso: string;
+}
+
+export interface AlbumEmissionRecord {
+  id: string;
+  teamId: string;
+  periodo: string;
+  titulo: string;
+  nombreArchivo: string;
+  driveUrl?: string;
+  totalDiapositivas: number;
+  emitidaPorUid: string;
+  emitidaPorNombre: string;
+  fechaEmisionIso: string;
 }
 
 export interface Project {

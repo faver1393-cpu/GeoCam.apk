@@ -1,19 +1,19 @@
-export const CURRENT_APP_VERSION = '2.6.8';
-export const CURRENT_BUILD_ID = '20270101.05';
+export const CURRENT_APP_VERSION = '2.6.9';
+export const CURRENT_BUILD_ID = '20270101.06';
 export const DEFAULT_VERCEL_OTA_URL = 'https://geocam-android-studio.vercel.app';
 export const VERCEL_PROJECT_SLUG = 'geocam-android-studio';
 export const PUBLIC_APK_DOWNLOAD_URL =
   'https://github.com/faver1393-cpu/GeoCam.apk/releases/latest/download/GeoCam.apk';
 
 export const CURRENT_RELEASE_NOTES =
-  'Nuevo módulo Escáner PDF estilo CamScanner sin marca de agua (recorte de bordes, filtros Color Mágico/Magia Pro/B&N/Sepia, OCR, firma, carpetas, PIN y respaldo en Drive o local), identidad Verde Cookie Jaar por defecto con selector rápido de colores, Álbum de Fotos solo con geolocalización y barra inferior limpia (Video, Foto y Escáner).';
+  'Álbum de Fotos 100% nativo en GeoCam (cero errores de conexión con Excel externo): carga tus tiendas con plantilla Excel sencilla, creación manual o base Costa Sur, acceso directo por correo asignado con PIN opcional por tienda, marcas Popsy, Juan Valdez y Cookie Jaar con ranuras editables, respaldo a Google Drive y nuevo panel unificado de Equipo junto a Checklists y Mapa.';
 
 export const CURRENT_RELEASE_CHANGES: string[] = [
-  'Se agregó: Escáner PDF profesional sin marca de agua con detección automática de bordes, recorte de perspectiva, modo lote multipágina, escaneo de Cédula/ID doble cara, filtros (Color Mágico, Magia Pro, Blanco y Negro, Grises, Sepia, Aclarar), extracción de texto OCR, firma electrónica, bloqueo con PIN y exportación a PDF/JPG/ZIP.',
-  'Se mejoró: guardado automático local de documentos escaneados cuando trabajas sin iniciar sesión, y respaldo en Google Drive (GeoCam / Escáner PDF) con 1 toque.',
-  'Se cambió: identidad visual moderna en Verde Cookie Jaar por defecto en toda la app, con selector rápido de colores en el menú lateral (Verde, Magenta, Rojo, Ámbar y Azul).',
-  'Se ajustó: Álbum de Fotos ahora toma capturas limpias únicamente con la marca de agua de geolocalización (sin tarjeta de visita).',
-  'Se reorganizó: la barra inferior de cámara ahora deja solo Video, Foto y Escáner; Checador y Informes/Descargas pasaron al menú lateral.',
+  'Se corrigió definitivamente el error "Failed to fetch": el Álbum de Fotos ahora funciona 100% dentro de GeoCam con sincronización en la nube y respaldo directo en Google Drive.',
+  'Se agregó: carga masiva de tiendas (15+ puntos por líder) mediante plantilla Excel descargable (.xlsx/.csv), creación manual de puntos de venta o carga rápida de la base Costa Sur.',
+  'Se agregó: acceso privado por correo de Google asignado a cada tienda con PIN opcional que el líder puede activar, cambiar o quitar; cada encargado solo ve sus propios puntos.',
+  'Se agregó: soporte para Popsy, Juan Valdez y Cookie Jaar con ranuras de fotos editables por el administrador y exportación a PowerPoint (.pptx), ZIP y Google Drive.',
+  'Se mejoró: sección Equipo renovada junto a Checklists, Mapa y Álbum de Fotos mostrando al líder del equipo con su correo, integrantes y sus puntos asignados en un solo lugar.',
 ];
 
 const OTA_URL_STORAGE_KEY = 'geocam_ota_vercel_url_v1';

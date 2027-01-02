@@ -1,91 +1,99 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {User} from 'firebase/auth';
 import JSZip from 'jszip';
 import {
   AlertTriangle,
-  BookOpen,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
   Camera,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  Cloud,
-  CloudOff,
+  CloudUpload,
   Copy,
   Download,
   ExternalLink,
-  Eye,
   FileArchive,
   FileSpreadsheet,
-  FolderOpen,
-  FolderPlus,
-  Image as ImageIcon,
-  Layers,
-  Link2,
+  KeyRound,
   Loader2,
   Lock,
-  LogOut,
-  MapPin,
+  Mail,
+  Pencil,
+  Plus,
   Presentation,
-  RefreshCw,
   RotateCw,
-  Shield,
+  Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Store,
   SunMedium,
   Trash2,
+  Unlock,
   Upload,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
-import type {FieldCapture, TelemetrySnapshot} from '../types/geocam';
-import {getLocalMedia} from '../lib/offlineDb';
-import {pushGeoCamBackGuard} from '../lib/uiTheme';
+import type {
+  AlbumEmissionRecord,
+  AlbumEstadoFoto,
+  AlbumMarca,
+  AlbumPdvRecord,
+  AlbumPhotoRecord,
+  AlbumSlotDefinition,
+  AlbumTeamConfig,
+  FieldCapture,
+  TeamMember,
+  TeamRole,
+  Teamspace,
+  TelemetrySnapshot,
+} from '../types/geocam';
+import {triggerBrowserDownload} from '../lib/exporters';
+import {getUiTheme, pushGeoCamBackGuard, type UiThemePreset} from '../lib/uiTheme';
 import {
-  COSTA_SUR_ALL_SLOT_NAMES,
-  COSTA_SUR_SLOTS,
-  DEFAULT_COSTA_SUR_SCRIPT_URL,
-  DEFAULT_LOCAL_PDVS,
-  buildDriveImageThumbUrl,
-  callAppsScriptAction,
-  classifyBatchPhoto,
-  deleteLocalAlbumPhoto,
-  fetchPublicPdvCatalog,
-  formatPeriodoLabelEs,
-  generateCostaSurPptx,
-  getCostaSurScriptUrl,
-  getCurrentPeriodoYm,
-  getLocalAlbumPhotos,
-  getLocalEmissionStatus,
-  isValidCostaSurScriptUrl,
-  normalizeEmissionStatus,
-  normalizePhotoRecord,
-  pingCostaSurBackend,
-  processImageForCostaSur,
-  resetToDefaultCostaSurUrl,
-  saveLocalAlbumPhoto,
-  saveLocalEmissionStatus,
-  setCostaSurScriptUrl,
-  updateLocalAlbumPhotoStatus,
-  type CostaSurEmissionStatus,
-  type CostaSurMarca,
-  type CostaSurPdv,
-  type CostaSurPhotoRecord,
-  type CostaSurRol,
-  type CostaSurSessionData,
-} from '../lib/costaSurApi';
-import {
-  createPersonalAlbumWorkspaceInDrive,
-  downloadOfflineAlbumTemplateXlsx,
-  fetchAppsScriptBackendSource,
-  getSavedProvisionedDoc,
-  type NewUserAlbumWorkspaceInput,
-  type ProvisionedDriveAlbumResult,
-} from '../lib/costaSurProvisioner';
+  ALBUM_BRAND_META,
+  batchImportAlbumPdvsToFirestore,
+  compressAlbumPhotoForCloud,
+  COSTA_SUR_STARTER_PDVS,
+  createAlbumPhotoDoc,
+  createDefaultAlbumConfig,
+  dataUrlToBlob,
+  DEFAULT_ALBUM_SLOTS,
+  deleteAlbumPdvDoc,
+  deleteAlbumPhotoDoc,
+  downloadSimplePdvExcelTemplate,
+  formatAlbumPeriodoEs,
+  generateNativeAlbumPptx,
+  getCurrentAlbumPeriodoYm,
+  hashAlbumPin,
+  loadLocalNativeAlbumState,
+  loadTeamAlbumConfig,
+  loadTeamAlbumEmissions,
+  makeAlbumSafeId,
+  parsePdvExcelFile,
+  reviewAlbumPhotoDoc,
+  saveAlbumEmissionDoc,
+  saveAlbumPdvDoc,
+  saveLocalNativeAlbumState,
+  saveTeamAlbumConfig,
+  seedCostaSurStarterPdvsToFirestore,
+  subscribeTeamAlbumPdvs,
+  subscribeTeamAlbumPhotos,
+  updateAlbumPdvPinDoc,
+  uploadAlbumPhotoToGoogleDrive,
+  uploadAlbumPptxToGoogleDrive,
+  attachDriveBackupToAlbumPhotoDoc,
+  verifyAlbumPin,
+  type ParsedPdvImportRow,
+} from '../lib/nativeAlbumEngine';
 
 export interface AlbumCameraBinding {
+  pdvId: string;
   codigoPdv: string;
   nombrePdv: string;
-  marca: CostaSurMarca;
+  marca: AlbumMarca;
   ranura: string;
 }
 
@@ -97,3327 +105,3102 @@ export interface PendingAlbumCapture {
 }
 
 interface PhotoAlbumViewProps {
+  uiThemePreset?: UiThemePreset;
+  user: User | null;
+  activeTeam: Teamspace | null;
+  members: TeamMember[];
+  currentUserId: string;
+  currentUserName: string;
+  currentUserEmail: string;
+  currentUserRole: TeamRole;
   captures: FieldCapture[];
   telemetry: TelemetrySnapshot;
   driveToken?: string | null;
   onRequestDriveAuth?: () => Promise<string | null>;
+  onSignInGoogle?: () => Promise<void>;
   pendingAlbumCapture: PendingAlbumCapture | null;
   onConsumePendingAlbumCapture: () => void;
   onLaunchCameraForSlot: (binding: AlbumCameraBinding) => void;
+  onOpenTeamHub?: () => void;
   onBackToCamera: () => void;
   onNotify: (msg: string) => void;
+  initialPdvId?: string | null;
+  onClearInitialPdvId?: () => void;
 }
 
-interface StoredAlbumSession {
-  rol: CostaSurRol;
-  codigoPdv: string;
-  pin: string;
-  isLocalDemo: boolean;
-  sessionData: CostaSurSessionData;
-}
+type AdminTab = 'stores' | 'review' | 'export' | 'slots';
 
-interface ReviewDraft {
-  sourceDataUrl: string;
-  marca: CostaSurMarca;
+interface ReviewPhotoDraft {
+  pdv: AlbumPdvRecord;
   ranura: string;
+  sourceDataUrl: string;
   rotationDeg: number;
   boostBrightness: boolean;
+  observacion: string;
   codigoVerificacion: string;
   gps: string;
   plusCode: string;
-  precisionGpsM: number | null;
+  precisionGpsM?: number;
   origenApp: 'GEOCAM' | 'ARCHIVO';
-  fileName?: string;
 }
 
-interface BatchItem {
-  id: string;
-  fileName: string;
-  dataUrl: string;
-  codigo_pdv: string;
-  ranura: string;
-  rotacion_deg: number;
-  confianza: string;
-  marca_agua: string;
-  source: 'gemini' | 'heuristic';
-  selected: boolean;
-  status: 'ready' | 'uploading' | 'done' | 'error';
-  errorMsg?: string;
+interface DriveConfirmRequest {
+  title: string;
+  folderLabel: string;
+  itemsSummary: string[];
+  onConfirm: (token: string) => Promise<void>;
 }
 
-const SESSION_STORAGE_KEY = 'geocam_costa_sur_active_session_v1';
+const PIN_UNLOCK_SESSION_KEY = 'geocam_album_unlocked_pdvs_v1';
 
-function loadStoredSession(): StoredAlbumSession | null {
+function loadUnlockedPdvIds(): string[] {
   try {
-    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredAlbumSession;
-    if (!parsed?.rol || !parsed?.sessionData) return null;
-    return parsed;
+    const raw = sessionStorage.getItem(PIN_UNLOCK_SESSION_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-function persistStoredSession(session: StoredAlbumSession | null): void {
+function rememberUnlockedPdvId(pdvId: string): string[] {
+  const next = Array.from(new Set([...loadUnlockedPdvIds(), pdvId]));
   try {
-    if (!session) {
-      sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    } else {
-      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-    }
+    sessionStorage.setItem(PIN_UNLOCK_SESSION_KEY, JSON.stringify(next));
   } catch {
     // ignore storage limits
   }
+  return next;
 }
-
-function readBlobAsDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result || ''));
-    r.onerror = () => reject(new Error('No se pudo leer el archivo.'));
-    r.readAsDataURL(blob);
-  });
-}
-
-const PHOTO_RULES = [
-  {
-    num: '01',
-    title: 'Formato horizontal (paisaje)',
-    desc: 'Para los 3 avisos nocturnos (Frente, Lateral 1 y Lateral 2), gira el celular horizontalmente para encuadrar todo el aviso iluminado.',
-  },
-  {
-    num: '02',
-    title: 'Horario nocturno encendido',
-    desc: 'Toma las fotos de avisos cuando ya haya oscurecido y las luces del aviso estén encendidas. Usa "Aclarar brillo nocturno" en revisión si quedó oscura.',
-  },
-  {
-    num: '03',
-    title: 'Marca de agua GeoCam verificada',
-    desc: 'Al pulsar "Tomar con GeoCam" se activa automáticamente la plantilla oficial de Popsy o Juan Valdez con hora, ubicación GPS, clima y código único.',
-  },
-  {
-    num: '04',
-    title: 'Zonas opcionales ("No aplica")',
-    desc: 'Si tu punto de venta no cuenta con Zona experiencia (sillas unicolor) o Parque infantil, presiona "No aplica" para completar el progreso.',
-  },
-  {
-    num: '05',
-    title: 'Revisión y corrección',
-    desc: 'Si el administrador devuelve una foto con observación, corrígela desde el mismo paso para que entre en la presentación mensual (.pptx).',
-  },
-];
 
 export const PhotoAlbumView: React.FC<PhotoAlbumViewProps> = ({
-  captures,
+  uiThemePreset,
+  user,
+  activeTeam,
+  members,
+  currentUserId,
+  currentUserName,
+  currentUserEmail,
+  currentUserRole,
   telemetry,
   driveToken,
   onRequestDriveAuth,
+  onSignInGoogle,
   pendingAlbumCapture,
   onConsumePendingAlbumCapture,
   onLaunchCameraForSlot,
-  onBackToCamera,
+  onOpenTeamHub,
   onNotify,
+  initialPdvId,
+  onClearInitialPdvId,
 }) => {
-  // Connection & catalog state (preconfigured to Costa Sur default URL — no URL prompt needed!)
-  const [scriptUrl, setScriptUrl] = useState<string>(() => getCostaSurScriptUrl());
-  const [urlDraft, setUrlDraft] = useState<string>(() => getCostaSurScriptUrl());
-  const [configModalOpen, setConfigModalOpen] = useState(false);
-  const [configTab, setConfigTab] = useState<'create' | 'server'>('create');
-  const [guideModalOpen, setGuideModalOpen] = useState(false);
-  const [testingUrl, setTestingUrl] = useState(false);
-  const [connectionInfo, setConnectionInfo] = useState<string>('');
-  const [connectionError, setConnectionError] = useState<string>('');
+  const uiTheme = getUiTheme(uiThemePreset);
+  const isCloudTeam = Boolean(user && activeTeam && activeTeam.id !== 'local_team');
+  const isSupervisorOrAbove =
+    !isCloudTeam ||
+    currentUserRole === 'owner' ||
+    currentUserRole === 'admin' ||
+    currentUserRole === 'supervisor' ||
+    activeTeam?.ownerId === currentUserId ||
+    currentUserEmail.toLowerCase() === 'faver1393@gmail.com';
 
-  // New-user personal Google Drive document creator state
-  const [newDocForm, setNewDocForm] = useState<NewUserAlbumWorkspaceInput>({
-    districtName: '',
-    adminPin: '',
-    cityName: telemetry.city || '',
-    firstPdvName: '',
-    firstPdvBrand: 'POPSY',
-    firstPdvPin: '',
-    leaderName: '',
-  });
-  const [confirmDriveCreateOpen, setConfirmDriveCreateOpen] = useState(false);
-  const [provisioningDrive, setProvisioningDrive] = useState(false);
-  const [provisionError, setProvisionError] = useState('');
-  const [provisionedDoc, setProvisionedDoc] = useState<ProvisionedDriveAlbumResult | null>(() =>
-    getSavedProvisionedDoc(),
+  // Core data state
+  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<AlbumTeamConfig>(() =>
+    createDefaultAlbumConfig(activeTeam?.id || 'local_team', activeTeam?.name),
   );
-  const [copyingScript, setCopyingScript] = useState(false);
+  const [periodo, setPeriodo] = useState<string>(getCurrentAlbumPeriodoYm());
+  const [pdvs, setPdvs] = useState<AlbumPdvRecord[]>([]);
+  const [photos, setPhotos] = useState<AlbumPhotoRecord[]>([]);
+  const [emissions, setEmissions] = useState<AlbumEmissionRecord[]>([]);
 
-  const [pdvCatalog, setPdvCatalog] = useState<CostaSurPdv[]>(DEFAULT_LOCAL_PDVS);
-  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  // Navigation & filter state
+  const [adminTab, setAdminTab] = useState<AdminTab>('stores');
+  const [selectedPdvId, setSelectedPdvId] = useState<string | null>(null);
+  const [brandFilter, setBrandFilter] = useState<'ALL' | AlbumMarca>('ALL');
+  const [storeSearch, setStoreSearch] = useState('');
+  const [reviewStatusFilter, setReviewStatusFilter] = useState<'ALL' | AlbumEstadoFoto>('ALL');
 
-  // Login form state
-  const [loginRole, setLoginRole] = useState<CostaSurRol>('LIDER');
-  const [brandFilter, setBrandFilter] = useState<'ALL' | CostaSurMarca>('ALL');
-  const [selectedPdvCode, setSelectedPdvCode] = useState<string>('');
-  const [pinInput, setPinInput] = useState<string>('');
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState<string>('');
+  // Optional PIN lock state
+  const [unlockedPdvIds, setUnlockedPdvIds] = useState<string[]>(loadUnlockedPdvIds);
+  const [pinEntry, setPinEntry] = useState('');
+  const [pinEntryError, setPinEntryError] = useState('');
+  const [pinConfigModalPdv, setPinConfigModalPdv] = useState<AlbumPdvRecord | null>(null);
+  const [newPinDraft, setNewPinDraft] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
 
-  // Active session (persisted in sessionStorage across Camera round-trips)
-  const [activeSession, setActiveSession] = useState<StoredAlbumSession | null>(() =>
-    loadStoredSession(),
-  );
-  const [syncingData, setSyncingData] = useState(false);
+  // Store CRUD modal
+  const [pdvModalOpen, setPdvModalOpen] = useState(false);
+  const [editingPdv, setEditingPdv] = useState<AlbumPdvRecord | null>(null);
+  const [pdvFormMarca, setPdvFormMarca] = useState<AlbumMarca>('POPSY');
+  const [pdvFormCode, setPdvFormCode] = useState('');
+  const [pdvFormName, setPdvFormName] = useState('');
+  const [pdvFormCity, setPdvFormCity] = useState('');
+  const [pdvFormAddress, setPdvFormAddress] = useState('');
+  const [pdvFormParque, setPdvFormParque] = useState(false);
+  const [pdvFormEmail, setPdvFormEmail] = useState('');
+  const [pdvFormPin, setPdvFormPin] = useState('');
+  const [pdvFormClearPin, setPdvFormClearPin] = useState(false);
+  const [savingPdv, setSavingPdv] = useState(false);
 
-  // Leader modals & actions
-  const [reviewDraft, setReviewDraft] = useState<ReviewDraft | null>(null);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [galleryPickerSlot, setGalleryPickerSlot] = useState<string | null>(null);
-  const [fullscreenImage, setFullscreenImage] = useState<{
-    url: string;
-    title: string;
-    subtitle?: string;
-  } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CostaSurPhotoRecord | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [returnTarget, setReturnTarget] = useState<CostaSurPhotoRecord | null>(null);
-  const [returnReason, setReturnReason] = useState('');
-  const [statusBusyId, setStatusBusyId] = useState<string>('');
+  // Excel import modal
+  const excelInputRef = useRef<HTMLInputElement>(null);
+  const [excelPreviewRows, setExcelPreviewRows] = useState<ParsedPdvImportRow[] | null>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [seedingCostaSur, setSeedingCostaSur] = useState(false);
 
-  // Hidden file input for Lider manual upload
-  const slotFileInputRef = useRef<HTMLInputElement>(null);
-  const pendingUploadSlotRef = useRef<string>('Aviso noche - Frente');
+  // Photo upload / camera review modal
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingFileSlotRef = useRef<{pdv: AlbumPdvRecord; ranura: string} | null>(null);
+  const [reviewDraft, setReviewDraft] = useState<ReviewPhotoDraft | null>(null);
+  const [savingPhoto, setSavingPhoto] = useState(false);
 
-  // Admin state
-  const [adminCoverTitle, setAdminCoverTitle] = useState('DISTRITO COSTA SUR');
-  const [emissionStatus, setEmissionStatus] = useState<CostaSurEmissionStatus | null>(null);
-  const [allowReemit, setAllowReemit] = useState(false);
-  const [selectedPdvCodes, setSelectedPdvCodes] = useState<Set<string>>(new Set());
-  const [excludedPhotoIds, setExcludedPhotoIds] = useState<Set<string>>(new Set());
-  const [adminFilterPdv, setAdminFilterPdv] = useState<string>('ALL');
-  const [adminFilterStatus, setAdminFilterStatus] = useState<string>('ALL');
-  const [generatingPptx, setGeneratingPptx] = useState(false);
-  const [pptxProgressMsg, setPptxProgressMsg] = useState('');
+  // Photo lightbox & admin review note
+  const [inspectPhoto, setInspectPhoto] = useState<AlbumPhotoRecord | null>(null);
+  const [returnNoteDraft, setReturnNoteDraft] = useState('');
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
 
-  // Admin batch ZIP / photo AI classifier
-  const [batchItems, setBatchItems] = useState<BatchItem[]>([]);
-  const [batchAnalyzing, setBatchAnalyzing] = useState(false);
-  const [batchProgressText, setBatchProgressText] = useState('');
-  const [batchUploading, setBatchUploading] = useState(false);
-  const batchFileInputRef = useRef<HTMLInputElement>(null);
+  // Editable slots state
+  const [slotsDraft, setSlotsDraft] = useState<AlbumSlotDefinition[]>(DEFAULT_ALBUM_SLOTS);
+  const [newSlotName, setNewSlotName] = useState('');
+  const [newSlotHint, setNewSlotHint] = useState('');
+  const [newSlotRequired, setNewSlotRequired] = useState(false);
+  const [savingSlots, setSavingSlots] = useState(false);
 
-  const isConnectedMode = Boolean(scriptUrl && isValidCostaSurScriptUrl(scriptUrl));
-  const isOfficialCostaSur = scriptUrl === DEFAULT_COSTA_SUR_SCRIPT_URL;
+  // Export & Drive state
+  const [coverTitleDraft, setCoverTitleDraft] = useState('CIERRE DE MES · ÁLBUM DE FOTOS');
+  const [onlyApprovedExport, setOnlyApprovedExport] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [driveConfirm, setDriveConfirm] = useState<DriveConfirmRequest | null>(null);
+  const [driveBusy, setDriveBusy] = useState(false);
 
-  // Push Android Back guard whenever any internal modal opens
-  const hasAnyModal =
-    configModalOpen ||
-    confirmDriveCreateOpen ||
-    guideModalOpen ||
-    Boolean(reviewDraft) ||
-    Boolean(galleryPickerSlot) ||
-    Boolean(fullscreenImage) ||
-    Boolean(deleteTarget) ||
-    Boolean(returnTarget);
+  // Centered delete confirmation modals
+  const [deletePdvConfirm, setDeletePdvConfirm] = useState<AlbumPdvRecord | null>(null);
+  const [deletePhotoConfirm, setDeletePhotoConfirm] = useState<AlbumPhotoRecord | null>(null);
 
+  // Hydrate initial PDV if navigated from Team Hub
   useEffect(() => {
-    if (hasAnyModal) pushGeoCamBackGuard();
-  }, [hasAnyModal]);
+    if (initialPdvId) {
+      setSelectedPdvId(initialPdvId);
+      onClearInitialPdvId?.();
+    }
+  }, [initialPdvId, onClearInitialPdvId]);
+
+  // Sync Local Mode or Cloud Firestore real-time streams
+  useEffect(() => {
+    if (!isCloudTeam || !activeTeam || !user) {
+      const local = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+      setConfig(local.config);
+      setSlotsDraft(local.config.slots);
+      setCoverTitleDraft(local.config.tituloPortadaDefault);
+      setPdvs(local.pdvs);
+      setPhotos(local.photos.filter((p) => p.periodo === periodo));
+      setEmissions(local.emissions);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+
+    loadTeamAlbumConfig(activeTeam.id, activeTeam.name)
+      .then((cfg) => {
+        if (cancelled) return;
+        setConfig(cfg);
+        setSlotsDraft(cfg.slots);
+        setCoverTitleDraft(cfg.tituloPortadaDefault);
+      })
+      .catch(() => {});
+
+    loadTeamAlbumEmissions(activeTeam.id)
+      .then((list) => {
+        if (!cancelled) setEmissions(list);
+      })
+      .catch(() => {});
+
+    const unsubPdvs = subscribeTeamAlbumPdvs(
+      activeTeam.id,
+      user,
+      isSupervisorOrAbove,
+      (list) => {
+        if (!cancelled) {
+          setPdvs(list);
+          setLoading(false);
+        }
+      },
+      () => {
+        if (!cancelled) setLoading(false);
+      },
+    );
+
+    const unsubPhotos = subscribeTeamAlbumPhotos(
+      activeTeam.id,
+      periodo,
+      user,
+      isSupervisorOrAbove,
+      (list) => {
+        if (!cancelled) setPhotos(list);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsubPdvs();
+      unsubPhotos();
+    };
+  }, [isCloudTeam, activeTeam?.id, activeTeam?.name, user, isSupervisorOrAbove, periodo]);
+
+  // Persist local mode updates
+  const persistLocal = useCallback(
+    (patch: {
+      config?: AlbumTeamConfig;
+      pdvs?: AlbumPdvRecord[];
+      photos?: AlbumPhotoRecord[];
+      emissions?: AlbumEmissionRecord[];
+    }) => {
+      if (isCloudTeam) return;
+      const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+      const next = {
+        config: patch.config ?? current.config,
+        pdvs: patch.pdvs ?? current.pdvs,
+        photos: patch.photos ?? current.photos,
+        emissions: patch.emissions ?? current.emissions,
+      };
+      saveLocalNativeAlbumState(next);
+      if (patch.config) setConfig(patch.config);
+      if (patch.pdvs) setPdvs(patch.pdvs);
+      if (patch.photos) setPhotos(patch.photos.filter((p) => p.periodo === periodo));
+      if (patch.emissions) setEmissions(patch.emissions);
+    },
+    [isCloudTeam, activeTeam?.id, periodo],
+  );
+
+  // Auto-select single assigned store for field leaders (zero friction!)
+  useEffect(() => {
+    if (!isSupervisorOrAbove && pdvs.length === 1 && !selectedPdvId) {
+      setSelectedPdvId(pdvs[0].id);
+    }
+  }, [isSupervisorOrAbove, pdvs, selectedPdvId]);
+
+  // Consume capture returning from GeoCam camera
+  useEffect(() => {
+    if (!pendingAlbumCapture) return;
+    const {binding, capture, dataUrl, plusCode} = pendingAlbumCapture;
+    const matchedPdv =
+      pdvs.find((p) => p.id === binding.pdvId || p.codigoPdv === binding.codigoPdv) || null;
+    if (matchedPdv) {
+      setSelectedPdvId(matchedPdv.id);
+      setReviewDraft({
+        pdv: matchedPdv,
+        ranura: binding.ranura,
+        sourceDataUrl: dataUrl,
+        rotationDeg: 0,
+        boostBrightness: false,
+        observacion: '',
+        codigoVerificacion: capture.photoCode || '',
+        gps:
+          typeof capture.lat === 'number' && typeof capture.lng === 'number'
+            ? `${capture.lat.toFixed(6)}, ${capture.lng.toFixed(6)}`
+            : '',
+        plusCode: plusCode || telemetry.plusCode || '',
+        precisionGpsM: capture.accuracyM,
+        origenApp: 'GEOCAM',
+      });
+    }
+    onConsumePendingAlbumCapture();
+  }, [pendingAlbumCapture, pdvs, telemetry.plusCode, onConsumePendingAlbumCapture]);
+
+  // Android Back button cascade inside PhotoAlbumView
+  useEffect(() => {
+    if (
+      reviewDraft ||
+      inspectPhoto ||
+      pdvModalOpen ||
+      excelPreviewRows ||
+      pinConfigModalPdv ||
+      driveConfirm ||
+      deletePdvConfirm ||
+      deletePhotoConfirm ||
+      (isSupervisorOrAbove && selectedPdvId)
+    ) {
+      pushGeoCamBackGuard();
+    }
+  }, [
+    reviewDraft,
+    inspectPhoto,
+    pdvModalOpen,
+    excelPreviewRows,
+    pinConfigModalPdv,
+    driveConfirm,
+    deletePdvConfirm,
+    deletePhotoConfirm,
+    isSupervisorOrAbove,
+    selectedPdvId,
+  ]);
 
   useEffect(() => {
     const onBack = (e: Event) => {
-      if (fullscreenImage) {
+      if (driveConfirm) {
         e.preventDefault();
-        setFullscreenImage(null);
-      } else if (deleteTarget) {
+        setDriveConfirm(null);
+      } else if (deletePhotoConfirm) {
         e.preventDefault();
-        setDeleteTarget(null);
-      } else if (returnTarget) {
+        setDeletePhotoConfirm(null);
+      } else if (deletePdvConfirm) {
         e.preventDefault();
-        setReturnTarget(null);
-      } else if (galleryPickerSlot) {
+        setDeletePdvConfirm(null);
+      } else if (pinConfigModalPdv) {
         e.preventDefault();
-        setGalleryPickerSlot(null);
+        setPinConfigModalPdv(null);
       } else if (reviewDraft) {
         e.preventDefault();
         setReviewDraft(null);
-      } else if (guideModalOpen) {
+      } else if (inspectPhoto) {
         e.preventDefault();
-        setGuideModalOpen(false);
-      } else if (confirmDriveCreateOpen) {
+        setInspectPhoto(null);
+      } else if (excelPreviewRows) {
         e.preventDefault();
-        setConfirmDriveCreateOpen(false);
-      } else if (configModalOpen) {
+        setExcelPreviewRows(null);
+      } else if (pdvModalOpen) {
         e.preventDefault();
-        setConfigModalOpen(false);
+        setPdvModalOpen(false);
+      } else if (isSupervisorOrAbove && selectedPdvId) {
+        e.preventDefault();
+        setSelectedPdvId(null);
       }
     };
     window.addEventListener('geocam-back', onBack);
     return () => window.removeEventListener('geocam-back', onBack);
   }, [
-    fullscreenImage,
-    deleteTarget,
-    returnTarget,
-    galleryPickerSlot,
+    driveConfirm,
+    deletePhotoConfirm,
+    deletePdvConfirm,
+    pinConfigModalPdv,
     reviewDraft,
-    guideModalOpen,
-    confirmDriveCreateOpen,
-    configModalOpen,
+    inspectPhoto,
+    excelPreviewRows,
+    pdvModalOpen,
+    isSupervisorOrAbove,
+    selectedPdvId,
   ]);
 
-  // Load PDV catalog on boot or when scriptUrl changes
-  const refreshPdvCatalog = useCallback(async (urlToUse?: string) => {
-    const targetUrl = (urlToUse ?? scriptUrl).trim();
-    if (!targetUrl) {
-      setPdvCatalog(DEFAULT_LOCAL_PDVS);
-      return;
-    }
-    setLoadingCatalog(true);
-    try {
-      const list = await fetchPublicPdvCatalog(targetUrl);
-      if (list.length > 0) {
-        setPdvCatalog(list);
+  const selectedPdv = useMemo(
+    () => pdvs.find((p) => p.id === selectedPdvId) || null,
+    [pdvs, selectedPdvId],
+  );
+
+  const filteredPdvs = useMemo(() => {
+    return pdvs.filter((p) => {
+      if (brandFilter !== 'ALL' && p.marca !== brandFilter) return false;
+      if (storeSearch.trim()) {
+        const q = storeSearch.toLowerCase();
+        const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.assignedEmail || ''} ${
+          p.assignedName || ''
+        }`.toLowerCase();
+        return hay.includes(q);
       }
-    } catch {
-      // Keep local fallback catalog visible while showing status in Connection modal
-    } finally {
-      setLoadingCatalog(false);
-    }
-  }, [scriptUrl]);
-
-  useEffect(() => {
-    void refreshPdvCatalog();
-  }, [refreshPdvCatalog]);
-
-  // Sync admin default PDV selection & cover title when Admin logs in
-  useEffect(() => {
-    if (!activeSession || activeSession.rol !== 'ADMIN') return;
-    const pdvs = activeSession.sessionData.pdvs || pdvCatalog;
-    setSelectedPdvCodes(new Set(pdvs.map((p) => p.codigo_pdv)));
-    if (activeSession.sessionData.config?.tituloPortadaDefault) {
-      setAdminCoverTitle(activeSession.sessionData.config.tituloPortadaDefault);
-    }
-    if (activeSession.isLocalDemo) {
-      setEmissionStatus(getLocalEmissionStatus());
-    } else if (scriptUrl) {
-      void callAppsScriptAction<unknown>(
-        'estadoEmisionMensual',
-        {adminPin: activeSession.pin},
-        scriptUrl,
-      )
-        .then((st) =>
-          setEmissionStatus(normalizeEmissionStatus(st, activeSession.sessionData.periodo)),
-        )
-        .catch(() => {});
-    }
-  }, [activeSession?.rol, activeSession?.isLocalDemo, activeSession?.pin, scriptUrl]);
-
-  // Automatically open Revisión Previa when returning from GeoCam's live camera!
-  useEffect(() => {
-    if (!pendingAlbumCapture) return;
-    const {binding, capture, dataUrl, plusCode} = pendingAlbumCapture;
-    const gpsString =
-      typeof capture.lat === 'number' && typeof capture.lng === 'number'
-        ? `${capture.lat.toFixed(6)}, ${capture.lng.toFixed(6)}`
-        : '';
-
-    setReviewDraft({
-      sourceDataUrl: dataUrl,
-      marca: binding.marca,
-      ranura: binding.ranura,
-      rotationDeg: 0,
-      boostBrightness: false,
-      codigoVerificacion: capture.photoCode,
-      gps: gpsString,
-      plusCode: plusCode || telemetry.plusCode || '',
-      precisionGpsM: typeof capture.accuracyM === 'number' ? Math.round(capture.accuracyM) : null,
-      origenApp: 'GEOCAM',
-      fileName: capture.fileName,
+      return true;
     });
-    onConsumePendingAlbumCapture();
-  }, [pendingAlbumCapture, onConsumePendingAlbumCapture, telemetry.plusCode]);
+  }, [pdvs, brandFilter, storeSearch]);
 
-  // Filtered PDVs for Lider login dropdown
-  const filteredLoginPdvs = useMemo(() => {
-    if (brandFilter === 'ALL') return pdvCatalog;
-    return pdvCatalog.filter((p) => p.marca === brandFilter);
-  }, [pdvCatalog, brandFilter]);
+  const filteredReviewPhotos = useMemo(() => {
+    return photos.filter((p) => {
+      if (brandFilter !== 'ALL' && p.marca !== brandFilter) return false;
+      if (reviewStatusFilter !== 'ALL' && p.estado !== reviewStatusFilter) return false;
+      return true;
+    });
+  }, [photos, brandFilter, reviewStatusFilter]);
 
-  useEffect(() => {
-    if (filteredLoginPdvs.length === 0) return;
-    if (!filteredLoginPdvs.some((p) => p.codigo_pdv === selectedPdvCode)) {
-      setSelectedPdvCode(filteredLoginPdvs[0].codigo_pdv);
-    }
-  }, [filteredLoginPdvs, selectedPdvCode]);
+  const stats = useMemo(() => {
+    const approved = photos.filter((p) => p.estado === 'APROBADA').length;
+    const pending = photos.filter((p) => p.estado === 'PENDIENTE').length;
+    const returned = photos.filter((p) => p.estado === 'DEVUELTA').length;
+    const backedUp = photos.filter((p) => Boolean(p.driveUrl)).length;
+    return {total: photos.length, approved, pending, returned, backedUp};
+  }, [photos]);
 
-  // Connection modal handlers
-  const handleTestAndSaveConnection = async () => {
-    const trimmed = urlDraft.trim();
-    setConnectionError('');
-    setConnectionInfo('');
+  const getStorePhotos = useCallback(
+    (pdv: AlbumPdvRecord) =>
+      photos.filter((p) => p.pdvId === pdv.id || p.codigoPdv === pdv.codigoPdv),
+    [photos],
+  );
 
-    if (!trimmed) {
-      setCostaSurScriptUrl('');
-      setScriptUrl('');
-      setPdvCatalog(DEFAULT_LOCAL_PDVS);
-      setConnectionInfo('Modo Local activado (sin conexión externa a Google Apps Script).');
-      onNotify('Álbum configurado en Modo Local.');
-      return;
-    }
-
-    if (!isValidCostaSurScriptUrl(trimmed)) {
-      setConnectionError(
-        'URL inválida. Debe comenzar con https://script.google.com/macros/s/... y terminar en /exec.',
-      );
-      return;
-    }
-
-    setTestingUrl(true);
-    try {
-      const ping = await pingCostaSurBackend(trimmed);
-      setCostaSurScriptUrl(trimmed);
-      setScriptUrl(trimmed);
-      const pdvs = await fetchPublicPdvCatalog(trimmed);
-      if (pdvs.length > 0) setPdvCatalog(pdvs);
-      setConnectionInfo(
-        `Conexión exitosa · Backend v${ping.version || '2.0'} · Periodo ${ping.periodo || getCurrentPeriodoYm()} · ${pdvs.length} PDVs cargados.`,
-      );
-      onNotify(`Conectado a Costa Sur (${pdvs.length} PDVs).`);
-    } catch (err) {
-      setConnectionError(
-        err instanceof Error ? err.message : 'No se pudo conectar con la URL indicada.',
-      );
-    } finally {
-      setTestingUrl(false);
-    }
+  // --- Store Modal Handlers ---
+  const openCreatePdvModal = () => {
+    setEditingPdv(null);
+    setPdvFormMarca('POPSY');
+    setPdvFormCode('');
+    setPdvFormName('');
+    setPdvFormCity('');
+    setPdvFormAddress('');
+    setPdvFormParque(false);
+    setPdvFormEmail('');
+    setPdvFormPin('');
+    setPdvFormClearPin(false);
+    setPdvModalOpen(true);
   };
 
-  // Login handler (Connected Apps Script OR Local Mode)
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError('');
-    const pin = pinInput.trim();
-    if (!pin) {
-      setLoginError('Ingresa el PIN para continuar.');
-      return;
-    }
-    if (loginRole === 'LIDER' && !selectedPdvCode) {
-      setLoginError('Selecciona un punto de venta.');
-      return;
-    }
+  const openEditPdvModal = (pdv: AlbumPdvRecord) => {
+    setEditingPdv(pdv);
+    setPdvFormMarca(pdv.marca);
+    setPdvFormCode(pdv.codigoPdv);
+    setPdvFormName(pdv.nombrePdv);
+    setPdvFormCity(pdv.ciudad || '');
+    setPdvFormAddress(pdv.direccionOficial || '');
+    setPdvFormParque(pdv.tieneParque);
+    setPdvFormEmail(pdv.assignedEmail || '');
+    setPdvFormPin('');
+    setPdvFormClearPin(false);
+    setPdvModalOpen(true);
+  };
 
-    setLoginBusy(true);
+  const handleSavePdvForm = async () => {
+    if (!pdvFormName.trim()) {
+      onNotify('Escribe el nombre del punto de venta.');
+      return;
+    }
+    setSavingPdv(true);
     try {
-      if (isConnectedMode) {
-        const data = await callAppsScriptAction<CostaSurSessionData>(
-          'iniciarSesion',
+      const emailLower = pdvFormEmail.trim().toLowerCase();
+      const matchedMember = emailLower
+        ? members.find((m) => (m.email || '').toLowerCase() === emailLower)
+        : undefined;
+
+      let pinHash = editingPdv?.pinHash || '';
+      if (pdvFormClearPin) {
+        pinHash = '';
+      } else if (pdvFormPin.trim()) {
+        pinHash = await hashAlbumPin(pdvFormPin.trim());
+      }
+
+      const prefix =
+        pdvFormMarca === 'JUAN_VALDEZ' ? 'JV' : pdvFormMarca === 'COOKIE_JAAR' ? 'CJ' : 'PY';
+      const code =
+        pdvFormCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') ||
+        `${prefix}-${String(pdvs.length + 1).padStart(2, '0')}`;
+
+      if (isCloudTeam && activeTeam) {
+        await saveAlbumPdvDoc(
+          activeTeam.id,
           {
-            rol: loginRole,
-            codigo_pdv: loginRole === 'LIDER' ? selectedPdvCode : '',
-            pin,
+            id: editingPdv?.id,
+            codigoPdv: code,
+            nombrePdv: pdvFormName.trim(),
+            marca: pdvFormMarca,
+            ciudad: pdvFormCity.trim(),
+            direccionOficial: pdvFormAddress.trim(),
+            tieneParque: pdvFormParque,
+            assignedUserId: matchedMember?.uid || '',
+            assignedEmail: emailLower,
+            assignedName:
+              matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : ''),
+            pinHash,
+            hasPin: Boolean(pinHash),
+            active: true,
           },
-          scriptUrl,
-        );
-        const sessionObj: StoredAlbumSession = {
-          rol: loginRole,
-          codigoPdv: loginRole === 'LIDER' ? selectedPdvCode : 'ADMIN',
-          pin,
-          isLocalDemo: false,
-          sessionData: {
-            ...data,
-            fotos: Array.isArray(data.fotos) ? data.fotos.map(normalizePhotoRecord) : [],
-            pdvs: Array.isArray(data.pdvs) ? data.pdvs : pdvCatalog,
-          },
-        };
-        persistStoredSession(sessionObj);
-        setActiveSession(sessionObj);
-        setPinInput('');
-        onNotify(
-          loginRole === 'ADMIN'
-            ? 'Sesión de Administrador iniciada.'
-            : `Sesión iniciada · ${data.pdv?.nombre_pdv || selectedPdvCode}`,
+          currentUserId,
+          !editingPdv,
         );
       } else {
-        // Local offline mode: works immediately with GeoCam captures & localStorage
-        const localPhotos = getLocalAlbumPhotos();
-        const periodo = getCurrentPeriodoYm();
-        const pdvObj = pdvCatalog.find((p) => p.codigo_pdv === selectedPdvCode) || pdvCatalog[0];
-        const sessionData: CostaSurSessionData = {
-          rol: loginRole,
-          periodo,
-          ventanaAbierta: true,
-          config: {
-            tituloPortadaDefault: 'DISTRITO COSTA SUR',
-            modoEstrictoHorizontal: false,
-            permitirEliminarLider: true,
-          },
-          pdv: loginRole === 'LIDER' ? pdvObj : undefined,
-          pdvs: pdvCatalog,
-          fotos:
-            loginRole === 'LIDER'
-              ? localPhotos.filter((f) => f.codigo_pdv === pdvObj.codigo_pdv)
-              : localPhotos,
+        const nextRec: AlbumPdvRecord = {
+          id: editingPdv?.id || makeAlbumSafeId('pdv'),
+          teamId: activeTeam?.id || 'local_team',
+          codigoPdv: code,
+          nombrePdv: pdvFormName.trim(),
+          marca: pdvFormMarca,
+          ciudad: pdvFormCity.trim(),
+          direccionOficial: pdvFormAddress.trim(),
+          tieneParque: pdvFormParque,
+          assignedUserId: matchedMember?.uid || '',
+          assignedEmail: emailLower,
+          assignedName:
+            matchedMember?.displayName || (emailLower ? emailLower.split('@')[0] : ''),
+          pinHash,
+          hasPin: Boolean(pinHash),
+          active: true,
+          createdBy: currentUserId,
         };
-        const sessionObj: StoredAlbumSession = {
-          rol: loginRole,
-          codigoPdv: loginRole === 'LIDER' ? pdvObj.codigo_pdv : 'ADMIN',
-          pin,
-          isLocalDemo: true,
-          sessionData,
-        };
-        persistStoredSession(sessionObj);
-        setActiveSession(sessionObj);
-        setPinInput('');
-        onNotify(
-          loginRole === 'ADMIN'
-            ? 'Panel Administrador abierto en Modo Local.'
-            : `Modo Local · ${pdvObj.nombre_pdv}`,
-        );
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        const nextPdvs = editingPdv
+          ? current.pdvs.map((p) => (p.id === editingPdv.id ? nextRec : p))
+          : [...current.pdvs, nextRec];
+        persistLocal({pdvs: nextPdvs});
       }
-    } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'PIN o credenciales incorrectas.');
-    } finally {
-      setLoginBusy(false);
-    }
-  };
 
-  // Refresh active session data
-  const refreshActiveSession = useCallback(async () => {
-    if (!activeSession) return;
-    if (activeSession.isLocalDemo) {
-      const all = getLocalAlbumPhotos();
-      const nextData: CostaSurSessionData = {
-        ...activeSession.sessionData,
-        fotos:
-          activeSession.rol === 'LIDER'
-            ? all.filter((f) => f.codigo_pdv === activeSession.codigoPdv)
-            : all,
-      };
-      const updated = {...activeSession, sessionData: nextData};
-      persistStoredSession(updated);
-      setActiveSession(updated);
-      return;
-    }
-
-    setSyncingData(true);
-    try {
-      const data = await callAppsScriptAction<CostaSurSessionData>(
-        'iniciarSesion',
-        {
-          rol: activeSession.rol,
-          codigo_pdv: activeSession.rol === 'LIDER' ? activeSession.codigoPdv : '',
-          pin: activeSession.pin,
-        },
-        scriptUrl,
-      );
-      const updated: StoredAlbumSession = {
-        ...activeSession,
-        sessionData: {
-          ...data,
-          fotos: Array.isArray(data.fotos) ? data.fotos.map(normalizePhotoRecord) : [],
-          pdvs: Array.isArray(data.pdvs) ? data.pdvs : activeSession.sessionData.pdvs || pdvCatalog,
-        },
-      };
-      persistStoredSession(updated);
-      setActiveSession(updated);
-      onNotify('Álbum sincronizado con Google Drive y Sheets.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo actualizar.');
-    } finally {
-      setSyncingData(false);
-    }
-  }, [activeSession, pdvCatalog, scriptUrl, onNotify]);
-
-  const handleSignOutSession = () => {
-    persistStoredSession(null);
-    setActiveSession(null);
-    setBatchItems([]);
-    setReviewDraft(null);
-    onNotify('Sesión del Álbum cerrada.');
-  };
-
-  // Provision brand-new Google Drive folder + native 4-tab Google Sheet for new users (after explicit confirmation)
-  const handleExecuteCreateDriveStructure = async () => {
-    setProvisionError('');
-    setProvisioningDrive(true);
-    try {
-      let token = driveToken || null;
-      if (!token && onRequestDriveAuth) {
-        token = await onRequestDriveAuth();
-      }
-      if (!token) {
-        throw new Error(
-          'Se requiere autorizar Google Drive para crear la carpeta y tu hoja de cálculo automáticamente.',
-        );
-      }
-      const created = await createPersonalAlbumWorkspaceInDrive(token, newDocForm);
-      setProvisionedDoc(created);
-      setConfirmDriveCreateOpen(false);
-      onNotify(`¡Documento "${created.sheetName}" creado en tu Google Drive!`);
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : '';
-      if (rawMsg === 'DRIVE_UNAUTHORIZED') {
-        setProvisionError('Tu sesión de Google Drive expiró. Vuelve a pulsar Confirmar para reconectar.');
-      } else {
-        setProvisionError(rawMsg || 'No se pudo crear la estructura en Google Drive.');
-      }
-    } finally {
-      setProvisioningDrive(false);
-    }
-  };
-
-  const handleCopyAppsScriptCode = async () => {
-    setCopyingScript(true);
-    try {
-      const source = await fetchAppsScriptBackendSource();
-      await navigator.clipboard.writeText(source);
-      onNotify('Código Apps Script (Codigo.gs) copiado al portapapeles.');
+      setPdvModalOpen(false);
+      onNotify(editingPdv ? 'Punto de venta actualizado.' : 'Punto de venta creado.');
     } catch {
-      onNotify('No se pudo copiar el código automáticamente.');
+      onNotify('No se pudo guardar el punto de venta.');
     } finally {
-      setCopyingScript(false);
+      setSavingPdv(false);
     }
   };
 
-  // Start GeoCam live camera for a specific slot
-  const handleStartGeoCamSlotCapture = (ranura: string) => {
-    if (!activeSession?.sessionData.pdv) return;
-    const pdv = activeSession.sessionData.pdv;
-    onLaunchCameraForSlot({
-      codigoPdv: pdv.codigo_pdv,
-      nombrePdv: pdv.nombre_pdv,
-      marca: pdv.marca,
-      ranura,
-    });
+  const handleConfirmDeletePdv = async () => {
+    if (!deletePdvConfirm) return;
+    try {
+      if (isCloudTeam && activeTeam) {
+        await deleteAlbumPdvDoc(activeTeam.id, deletePdvConfirm.id);
+      } else {
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        persistLocal({pdvs: current.pdvs.filter((p) => p.id !== deletePdvConfirm.id)});
+      }
+      if (selectedPdvId === deletePdvConfirm.id) setSelectedPdvId(null);
+      setDeletePdvConfirm(null);
+      onNotify('Punto de venta eliminado.');
+    } catch {
+      onNotify('No se pudo eliminar el punto de venta.');
+    }
   };
 
-  // Open device file picker for a specific slot
-  const handleTriggerSlotFileUpload = (ranura: string) => {
-    pendingUploadSlotRef.current = ranura;
-    slotFileInputRef.current?.click();
-  };
-
-  const handleSlotFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // --- Excel Import & Costa Sur Seed ---
+  const handleSelectExcelFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !activeSession?.sessionData.pdv) return;
+    if (!file) return;
     try {
-      const dataUrl = await readBlobAsDataUrl(file);
-      const gpsStr =
-        typeof telemetry.lat === 'number' && typeof telemetry.lng === 'number'
-          ? `${telemetry.lat.toFixed(6)}, ${telemetry.lng.toFixed(6)}`
-          : '';
-      setReviewDraft({
-        sourceDataUrl: dataUrl,
-        marca: activeSession.sessionData.pdv.marca,
-        ranura: pendingUploadSlotRef.current,
-        rotationDeg: 0,
-        boostBrightness: false,
-        codigoVerificacion: '',
-        gps: gpsStr,
-        plusCode: telemetry.plusCode || '',
-        precisionGpsM:
-          typeof telemetry.accuracyM === 'number' ? Math.round(telemetry.accuracyM) : null,
-        origenApp: 'ARCHIVO',
-        fileName: file.name,
-      });
-    } catch {
-      onNotify('No se pudo cargar la imagen seleccionada.');
-    }
-  };
-
-  // Pick existing capture from GeoCam's gallery
-  const handlePickGeoCamCapture = async (cap: FieldCapture) => {
-    if (!activeSession?.sessionData.pdv || !galleryPickerSlot) return;
-    try {
-      const localMedia = await getLocalMedia(cap.id);
-      let dataUrl = cap.thumbnailDataUrl || '';
-      if (localMedia?.stampedBlob) {
-        dataUrl = await readBlobAsDataUrl(localMedia.stampedBlob);
-      }
-      if (!dataUrl) {
-        onNotify('Esta captura no tiene imagen disponible en el dispositivo.');
+      const parsed = await parsePdvExcelFile(file);
+      if (parsed.length === 0) {
+        onNotify('No se encontraron filas válidas en el archivo. Usa la plantilla Excel.');
         return;
       }
-      const gpsStr =
-        typeof cap.lat === 'number' && typeof cap.lng === 'number'
-          ? `${cap.lat.toFixed(6)}, ${cap.lng.toFixed(6)}`
-          : '';
-      setGalleryPickerSlot(null);
-      setReviewDraft({
-        sourceDataUrl: dataUrl,
-        marca: activeSession.sessionData.pdv.marca,
-        ranura: galleryPickerSlot,
-        rotationDeg: 0,
-        boostBrightness: false,
-        codigoVerificacion: cap.photoCode || '',
-        gps: gpsStr,
-        plusCode: telemetry.plusCode || '',
-        precisionGpsM: typeof cap.accuracyM === 'number' ? Math.round(cap.accuracyM) : null,
-        origenApp: 'GEOCAM',
-        fileName: cap.fileName,
-      });
-    } catch {
-      onNotify('Error al abrir la captura de GeoCam.');
+      setExcelPreviewRows(parsed);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo leer el archivo Excel.');
     }
   };
 
-  // Confirm upload from Review Modal
-  const handleConfirmReviewUpload = async () => {
-    if (!reviewDraft || !activeSession?.sessionData.pdv) return;
-    const pdv = activeSession.sessionData.pdv;
-    setUploadingPhoto(true);
+  const handleConfirmExcelImport = async () => {
+    if (!excelPreviewRows || excelPreviewRows.length === 0) return;
+    setImportingExcel(true);
     try {
-      const processed = await processImageForCostaSur(
+      if (isCloudTeam && activeTeam) {
+        const count = await batchImportAlbumPdvsToFirestore(
+          activeTeam.id,
+          excelPreviewRows,
+          currentUserId,
+          members,
+        );
+        onNotify(`${count} puntos de venta importados al equipo.`);
+      } else {
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        const created: AlbumPdvRecord[] = [];
+        for (const r of excelPreviewRows) {
+          const pinHash = r.rawPin ? await hashAlbumPin(r.rawPin) : '';
+          created.push({
+            id: makeAlbumSafeId('pdv'),
+            teamId: activeTeam?.id || 'local_team',
+            codigoPdv: r.codigoPdv,
+            nombrePdv: r.nombrePdv,
+            marca: r.marca,
+            ciudad: r.ciudad,
+            direccionOficial: r.direccionOficial,
+            tieneParque: r.tieneParque,
+            assignedEmail: r.assignedEmail,
+            assignedName: r.assignedEmail ? r.assignedEmail.split('@')[0] : '',
+            pinHash,
+            hasPin: Boolean(pinHash),
+            active: true,
+            createdBy: currentUserId,
+          });
+        }
+        persistLocal({pdvs: [...current.pdvs, ...created]});
+        onNotify(`${created.length} puntos importados en Modo Local.`);
+      }
+      setExcelPreviewRows(null);
+    } catch {
+      onNotify('Error al importar los puntos de venta.');
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
+  const handleSeedCostaSur = async () => {
+    setSeedingCostaSur(true);
+    try {
+      if (isCloudTeam && activeTeam) {
+        const count = await seedCostaSurStarterPdvsToFirestore(activeTeam.id, currentUserId);
+        onNotify(`Base Costa Sur cargada (${count} tiendas Popsy, Juan Valdez y Cookie Jaar).`);
+      } else {
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        const created: AlbumPdvRecord[] = COSTA_SUR_STARTER_PDVS.map((s) => ({
+          id: makeAlbumSafeId('pdv'),
+          teamId: activeTeam?.id || 'local_team',
+          codigoPdv: s.codigoPdv,
+          nombrePdv: s.nombrePdv,
+          marca: s.marca,
+          ciudad: s.ciudad,
+          direccionOficial: s.direccionOficial,
+          codigoPostal: s.codigoPostal,
+          tieneParque: s.tieneParque,
+          palabrasClaveOcr: s.palabrasClaveOcr,
+          hasPin: false,
+          pinHash: '',
+          active: true,
+          createdBy: currentUserId,
+        }));
+        persistLocal({pdvs: [...current.pdvs, ...created]});
+        onNotify(`Base Costa Sur cargada (${created.length} tiendas).`);
+      }
+    } catch {
+      onNotify('No se pudo cargar la base inicial de tiendas.');
+    } finally {
+      setSeedingCostaSur(false);
+    }
+  };
+
+  // --- Optional PIN Unlock & Self-Config ---
+  const handleUnlockPdvWithPin = async (pdv: AlbumPdvRecord) => {
+    setPinEntryError('');
+    const ok = await verifyAlbumPin(pinEntry, pdv.pinHash);
+    if (!ok) {
+      setPinEntryError('PIN incorrecto. Verifica e intenta de nuevo.');
+      return;
+    }
+    setUnlockedPdvIds(rememberUnlockedPdvId(pdv.id));
+    setPinEntry('');
+  };
+
+  const handleSaveOptionalPin = async (clearPin: boolean) => {
+    if (!pinConfigModalPdv) return;
+    if (!clearPin && newPinDraft.trim().length < 4) {
+      onNotify('El PIN opcional debe tener al menos 4 caracteres.');
+      return;
+    }
+    setSavingPin(true);
+    try {
+      const targetPin = clearPin ? '' : newPinDraft.trim();
+      if (isCloudTeam && activeTeam) {
+        await updateAlbumPdvPinDoc(activeTeam.id, pinConfigModalPdv.id, targetPin);
+      } else {
+        const pinHash = await hashAlbumPin(targetPin);
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        persistLocal({
+          pdvs: current.pdvs.map((p) =>
+            p.id === pinConfigModalPdv.id ? {...p, pinHash, hasPin: Boolean(pinHash)} : p,
+          ),
+        });
+      }
+      setUnlockedPdvIds(rememberUnlockedPdvId(pinConfigModalPdv.id));
+      setPinConfigModalPdv(null);
+      setNewPinDraft('');
+      onNotify(clearPin ? 'PIN eliminado. Acceso directo activado.' : 'PIN opcional guardado.');
+    } catch {
+      onNotify('No se pudo actualizar el PIN.');
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  // --- Photo Upload, Save, Mark N/A, Review, Delete ---
+  const handlePickFileForSlot = (pdv: AlbumPdvRecord, ranura: string) => {
+    pendingFileSlotRef.current = {pdv, ranura};
+    fileInputRef.current?.click();
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const ctx = pendingFileSlotRef.current;
+    if (!file || !ctx) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      setReviewDraft({
+        pdv: ctx.pdv,
+        ranura: ctx.ranura,
+        sourceDataUrl: reader.result,
+        rotationDeg: 0,
+        boostBrightness: false,
+        observacion: '',
+        codigoVerificacion: '',
+        gps:
+          typeof telemetry.lat === 'number' && typeof telemetry.lng === 'number'
+            ? `${telemetry.lat.toFixed(6)}, ${telemetry.lng.toFixed(6)}`
+            : '',
+        plusCode: telemetry.plusCode || '',
+        precisionGpsM: telemetry.accuracyM ?? undefined,
+        origenApp: 'ARCHIVO',
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveDraftPhoto = async () => {
+    if (!reviewDraft) return;
+    setSavingPhoto(true);
+    try {
+      const processed = await compressAlbumPhotoForCloud(
         reviewDraft.sourceDataUrl,
         reviewDraft.rotationDeg,
         reviewDraft.boostBrightness,
-        1600,
       );
+      const baseRecord: Omit<AlbumPhotoRecord, 'id' | 'teamId'> = {
+        pdvId: reviewDraft.pdv.id,
+        codigoPdv: reviewDraft.pdv.codigoPdv,
+        nombrePdv: reviewDraft.pdv.nombrePdv,
+        marca: reviewDraft.pdv.marca,
+        periodo,
+        ranura: reviewDraft.ranura,
+        estado: 'PENDIENTE',
+        observacion: reviewDraft.observacion.trim(),
+        observacionAdmin: '',
+        thumbnailDataUrl: processed.dataUrl,
+        rotacionDeg: reviewDraft.rotationDeg,
+        codigoVerificacion: reviewDraft.codigoVerificacion,
+        gps: reviewDraft.gps,
+        plusCode: reviewDraft.plusCode,
+        precisionGpsM: reviewDraft.precisionGpsM,
+        origenApp: reviewDraft.origenApp,
+        anchoPx: processed.width,
+        altoPx: processed.height,
+        authorId: currentUserId,
+        authorName: currentUserName || 'Líder de Punto',
+        assignedEmail: reviewDraft.pdv.assignedEmail || currentUserEmail.toLowerCase(),
+        assignedUserId: reviewDraft.pdv.assignedUserId || currentUserId,
+        fechaSubidaIso: new Date().toISOString(),
+      };
 
-      // Strict horizontal check for night signs if configured
-      const isNightSign = reviewDraft.ranura.startsWith('Aviso noche');
-      if (
-        activeSession.sessionData.config?.modoEstrictoHorizontal &&
-        isNightSign &&
-        processed.height > processed.width
-      ) {
-        onNotify('Esta ranura requiere foto horizontal. Rótala 90° o tómala en paisaje.');
-        setUploadingPhoto(false);
-        return;
-      }
-
-      if (activeSession.isLocalDemo) {
-        const record: CostaSurPhotoRecord = {
-          id_registro: `loc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          periodo: activeSession.sessionData.periodo,
-          codigo_pdv: pdv.codigo_pdv,
-          nombre_pdv: pdv.nombre_pdv,
-          ranura: reviewDraft.ranura,
-          marca: reviewDraft.marca,
-          estado: 'PENDIENTE',
-          local_data_url: processed.dataUrl,
-          rotacion_deg: 0,
-          codigo_verificacion: reviewDraft.codigoVerificacion,
-          gps: reviewDraft.gps,
-          plus_code: reviewDraft.plusCode,
-          precision_gps_m: reviewDraft.precisionGpsM,
-          origen_app: reviewDraft.origenApp,
-          ancho_px: processed.width,
-          alto_px: processed.height,
-          fecha_subida: new Date().toISOString(),
-        };
-        saveLocalAlbumPhoto(record);
-        await refreshActiveSession();
-        setReviewDraft(null);
-        onNotify(`Foto guardada en "${reviewDraft.ranura}" (Modo Local).`);
+      if (isCloudTeam && activeTeam) {
+        await createAlbumPhotoDoc(activeTeam.id, baseRecord);
       } else {
-        await callAppsScriptAction(
-          'subirFoto',
-          {
-            rol: activeSession.rol,
-            codigo_pdv: pdv.codigo_pdv,
-            pin: activeSession.pin,
-            ranura: reviewDraft.ranura,
-            marca: reviewDraft.marca,
-            rotacion_deg: 0, // already baked into processed canvas
-            codigo_verificacion: reviewDraft.codigoVerificacion,
-            gps: reviewDraft.gps,
-            plus_code: reviewDraft.plusCode,
-            precision_gps_m: reviewDraft.precisionGpsM,
-            origen_app: reviewDraft.origenApp,
-            base64: processed.base64,
-            mimeType: processed.mimeType,
-            ancho_px: processed.width,
-            alto_px: processed.height,
-          },
-          scriptUrl,
-        );
-        await refreshActiveSession();
-        setReviewDraft(null);
-        onNotify(`Foto subida a Drive y registrada en "${reviewDraft.ranura}".`);
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        const nextRec: AlbumPhotoRecord = {
+          id: makeAlbumSafeId('aph'),
+          teamId: activeTeam?.id || 'local_team',
+          ...baseRecord,
+        };
+        persistLocal({photos: [nextRec, ...current.photos]});
       }
+
+      setReviewDraft(null);
+      onNotify(`Evidencia guardada en "${reviewDraft.ranura}".`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo subir la foto.');
+      onNotify(err instanceof Error ? err.message : 'No se pudo guardar la evidencia.');
     } finally {
-      setUploadingPhoto(false);
+      setSavingPhoto(false);
     }
   };
 
-  // Mark optional slot as "No aplica"
-  const handleMarkNoAplica = async (ranura: string) => {
-    if (!activeSession?.sessionData.pdv) return;
-    const pdv = activeSession.sessionData.pdv;
-    setStatusBusyId(ranura);
+  const handleMarkSlotNotApplicable = async (pdv: AlbumPdvRecord, ranura: string) => {
     try {
-      if (activeSession.isLocalDemo) {
-        const record: CostaSurPhotoRecord = {
-          id_registro: `na_${Date.now().toString(36)}`,
-          periodo: activeSession.sessionData.periodo,
-          codigo_pdv: pdv.codigo_pdv,
-          nombre_pdv: pdv.nombre_pdv,
-          ranura,
-          marca: pdv.marca,
-          estado: 'NO_APLICA',
-          origen_app: 'GEOCAM',
-          fecha_subida: new Date().toISOString(),
-        };
-        saveLocalAlbumPhoto(record);
-        await refreshActiveSession();
+      const baseRecord: Omit<AlbumPhotoRecord, 'id' | 'teamId'> = {
+        pdvId: pdv.id,
+        codigoPdv: pdv.codigoPdv,
+        nombrePdv: pdv.nombrePdv,
+        marca: pdv.marca,
+        periodo,
+        ranura,
+        estado: 'NO_APLICA',
+        observacion: 'No aplica para este punto de venta.',
+        observacionAdmin: '',
+        authorId: currentUserId,
+        authorName: currentUserName || 'Líder de Punto',
+        assignedEmail: pdv.assignedEmail || currentUserEmail.toLowerCase(),
+        assignedUserId: pdv.assignedUserId || currentUserId,
+        fechaSubidaIso: new Date().toISOString(),
+      };
+
+      if (isCloudTeam && activeTeam) {
+        await createAlbumPhotoDoc(activeTeam.id, baseRecord);
       } else {
-        await callAppsScriptAction(
-          'marcarNoAplica',
-          {
-            rol: activeSession.rol,
-            codigo_pdv: pdv.codigo_pdv,
-            pin: activeSession.pin,
-            ranura,
-            marca: pdv.marca,
-            origen_app: 'GEOCAM',
-          },
-          scriptUrl,
-        );
-        await refreshActiveSession();
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        const nextRec: AlbumPhotoRecord = {
+          id: makeAlbumSafeId('aph'),
+          teamId: activeTeam?.id || 'local_team',
+          ...baseRecord,
+        };
+        persistLocal({photos: [nextRec, ...current.photos]});
       }
       onNotify(`"${ranura}" marcada como No aplica.`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo marcar No aplica.');
-    } finally {
-      setStatusBusyId('');
+    } catch {
+      onNotify('No se pudo actualizar la ranura.');
     }
   };
 
-  // Confirm delete photo (Centered Modal — Lider or Admin)
-  const handleExecuteDelete = async () => {
-    if (!deleteTarget || !activeSession) return;
-    setDeleteBusy(true);
-    try {
-      if (activeSession.isLocalDemo) {
-        deleteLocalAlbumPhoto(deleteTarget.id_registro);
-        await refreshActiveSession();
-      } else {
-        await callAppsScriptAction(
-          'eliminarFoto',
-          {
-            rol: activeSession.rol,
-            codigo_pdv: deleteTarget.codigo_pdv,
-            pin: activeSession.pin,
-            id_registro: deleteTarget.id_registro,
-          },
-          scriptUrl,
-        );
-        await refreshActiveSession();
-      }
-      onNotify('Registro fotográfico eliminado.');
-      setDeleteTarget(null);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo eliminar el registro.');
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
-
-  // Admin: Approve or Return photo
-  const handleUpdatePhotoStatus = async (
-    record: CostaSurPhotoRecord,
-    nuevoEstado: 'APROBADA' | 'DEVUELTA',
-    observacion = '',
+  const handleReviewPhoto = async (
+    photo: AlbumPhotoRecord,
+    nextEstado: AlbumEstadoFoto,
+    adminNote = '',
   ) => {
-    if (!activeSession || activeSession.rol !== 'ADMIN') return;
-    setStatusBusyId(record.id_registro);
+    setReviewBusyId(photo.id);
     try {
-      if (activeSession.isLocalDemo) {
-        updateLocalAlbumPhotoStatus(record.id_registro, nuevoEstado, observacion);
-        await refreshActiveSession();
+      if (isCloudTeam && activeTeam) {
+        await reviewAlbumPhotoDoc(activeTeam.id, photo.id, nextEstado, adminNote);
       } else {
-        await callAppsScriptAction(
-          'actualizarEstadoFoto',
-          {
-            adminPin: activeSession.pin,
-            idRegistro: record.id_registro,
-            nuevoEstado,
-            observacion,
-          },
-          scriptUrl,
-        );
-        await refreshActiveSession();
-      }
-      onNotify(
-        nuevoEstado === 'APROBADA'
-          ? 'Foto aprobada para el informe mensual.'
-          : 'Foto devuelta al líder con observación.',
-      );
-      setReturnTarget(null);
-      setReturnReason('');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo actualizar el estado.');
-    } finally {
-      setStatusBusyId('');
-    }
-  };
-
-  // Admin: Batch ZIP / Photos loader + AI classification
-  const handleBatchFilesSelected = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeSession) return;
-    const pdvs = activeSession.sessionData.pdvs || pdvCatalog;
-    setBatchAnalyzing(true);
-    setBatchProgressText('Extrayendo archivos...');
-
-    const extracted: Array<{fileName: string; dataUrl: string}> = [];
-
-    try {
-      for (const file of Array.from(files)) {
-        const lower = file.name.toLowerCase();
-        if (lower.endsWith('.zip')) {
-          const zip = await JSZip.loadAsync(file);
-          const entries = Object.values(zip.files).filter(
-            (entry) =>
-              !entry.dir &&
-              !entry.name.startsWith('__MACOSX') &&
-              /\.(jpe?g|png|webp)$/i.test(entry.name),
-          );
-          for (const entry of entries.slice(0, 40)) {
-            const blob = await entry.async('blob');
-            const mime = /\.png$/i.test(entry.name)
-              ? 'image/png'
-              : /\.webp$/i.test(entry.name)
-              ? 'image/webp'
-              : 'image/jpeg';
-            const typedBlob = new Blob([blob], {type: mime});
-            const dataUrl = await readBlobAsDataUrl(typedBlob);
-            extracted.push({
-              fileName: entry.name.split('/').pop() || entry.name,
-              dataUrl,
-            });
-          }
-        } else if (file.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(lower)) {
-          const dataUrl = await readBlobAsDataUrl(file);
-          extracted.push({fileName: file.name, dataUrl});
-        }
-      }
-
-      if (extracted.length === 0) {
-        onNotify('No se encontraron imágenes (.jpg, .png, .webp) en la selección.');
-        setBatchAnalyzing(false);
-        setBatchProgressText('');
-        return;
-      }
-
-      const classified: BatchItem[] = [];
-      for (let i = 0; i < extracted.length; i++) {
-        const item = extracted[i];
-        setBatchProgressText(`Clasificando foto ${i + 1} de ${extracted.length} con IA...`);
-        const ai = await classifyBatchPhoto(item.dataUrl, item.fileName, pdvs);
-        classified.push({
-          id: `bat_${Date.now().toString(36)}_${i}`,
-          fileName: item.fileName,
-          dataUrl: item.dataUrl,
-          codigo_pdv: ai.codigo_pdv,
-          ranura: ai.ranura,
-          rotacion_deg: ai.rotacion_deg,
-          confianza: ai.confianza,
-          marca_agua: ai.marca_agua,
-          source: ai.source,
-          selected: ai.codigo_pdv !== 'DESCONOCIDO',
-          status: 'ready',
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        persistLocal({
+          photos: current.photos.map((p) =>
+            p.id === photo.id ? {...p, estado: nextEstado, observacionAdmin: adminNote} : p,
+          ),
         });
       }
-
-      setBatchItems((prev) => [...classified, ...prev]);
-      onNotify(`${classified.length} foto(s) clasificadas. Revisa y aprueba el lote.`);
-    } catch {
-      onNotify('Error al leer el paquete de fotos o archivo .ZIP.');
-    } finally {
-      setBatchAnalyzing(false);
-      setBatchProgressText('');
-    }
-  };
-
-  const handleAutoPickOnePerSlot = () => {
-    const seen = new Set<string>();
-    setBatchItems((prev) =>
-      prev.map((item) => {
-        if (item.codigo_pdv === 'DESCONOCIDO') return {...item, selected: false};
-        const key = `${item.codigo_pdv}__${item.ranura}`;
-        if (seen.has(key)) return {...item, selected: false};
-        seen.add(key);
-        return {...item, selected: true};
-      }),
-    );
-    onNotify('Se seleccionó 1 foto única por PDV y ranura.');
-  };
-
-  const handleProcessAndApproveBatch = async () => {
-    if (!activeSession || activeSession.rol !== 'ADMIN') return;
-    const toProcess = batchItems.filter(
-      (it) => it.selected && it.codigo_pdv !== 'DESCONOCIDO' && it.status !== 'done',
-    );
-    if (toProcess.length === 0) {
-      onNotify('Selecciona al menos una foto con PDV asignado para procesar.');
-      return;
-    }
-
-    const pdvs = activeSession.sessionData.pdvs || pdvCatalog;
-    setBatchUploading(true);
-    let okCount = 0;
-
-    for (const item of toProcess) {
-      setBatchItems((prev) =>
-        prev.map((b) => (b.id === item.id ? {...b, status: 'uploading'} : b)),
+      if (inspectPhoto?.id === photo.id) {
+        setInspectPhoto({...photo, estado: nextEstado, observacionAdmin: adminNote});
+      }
+      setReturnNoteDraft('');
+      onNotify(
+        nextEstado === 'APROBADA'
+          ? 'Foto aprobada.'
+          : nextEstado === 'DEVUELTA'
+          ? 'Foto devuelta con observación.'
+          : 'Estado actualizado.',
       );
-      try {
-        const pdv = pdvs.find((p) => p.codigo_pdv === item.codigo_pdv);
-        const processed = await processImageForCostaSur(item.dataUrl, item.rotacion_deg, false, 1600);
-
-        if (activeSession.isLocalDemo) {
-          saveLocalAlbumPhoto({
-            id_registro: `bat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-            periodo: activeSession.sessionData.periodo,
-            codigo_pdv: item.codigo_pdv,
-            nombre_pdv: pdv?.nombre_pdv || item.codigo_pdv,
-            ranura: item.ranura,
-            marca: pdv?.marca || 'POPSY',
-            estado: 'APROBADA',
-            local_data_url: processed.dataUrl,
-            rotacion_deg: 0,
-            origen_app: 'GEOCAM',
-            ancho_px: processed.width,
-            alto_px: processed.height,
-            fecha_subida: new Date().toISOString(),
-          });
-        } else {
-          const uploadRes = await callAppsScriptAction<{id_registro?: string}>(
-            'subirFoto',
-            {
-              rol: 'ADMIN',
-              codigo_pdv: item.codigo_pdv,
-              pin: activeSession.pin,
-              ranura: item.ranura,
-              marca: pdv?.marca || 'POPSY',
-              rotacion_deg: 0,
-              origen_app: 'GEOCAM',
-              base64: processed.base64,
-              mimeType: processed.mimeType,
-              ancho_px: processed.width,
-              alto_px: processed.height,
-            },
-            scriptUrl,
-          );
-          if (uploadRes?.id_registro) {
-            await callAppsScriptAction(
-              'actualizarEstadoFoto',
-              {
-                adminPin: activeSession.pin,
-                idRegistro: uploadRes.id_registro,
-                nuevoEstado: 'APROBADA',
-                observacion: 'Aprobada en carga masiva GeoCam',
-              },
-              scriptUrl,
-            );
-          }
-        }
-        okCount += 1;
-        setBatchItems((prev) =>
-          prev.map((b) => (b.id === item.id ? {...b, status: 'done'} : b)),
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error al subir';
-        setBatchItems((prev) =>
-          prev.map((b) => (b.id === item.id ? {...b, status: 'error', errorMsg: msg} : b)),
-        );
-      }
-    }
-
-    setBatchUploading(false);
-    await refreshActiveSession();
-    onNotify(`${okCount} foto(s) del lote subidas y aprobadas.`);
-  };
-
-  // Admin: Generate Monthly PowerPoint (.pptx) + archive to Drive
-  const adminPhotos = activeSession?.sessionData.fotos || [];
-  const adminPdvs = activeSession?.sessionData.pdvs || pdvCatalog;
-
-  const selectedPhotosForPptx = useMemo(() => {
-    return adminPhotos.filter(
-      (f) =>
-        f.estado === 'APROBADA' &&
-        selectedPdvCodes.has(f.codigo_pdv) &&
-        !excludedPhotoIds.has(f.id_registro),
-    );
-  }, [adminPhotos, selectedPdvCodes, excludedPhotoIds]);
-
-  const estimatedSlidesCount = useMemo(() => {
-    const byPdv = new Map<string, number>();
-    for (const f of selectedPhotosForPptx) {
-      byPdv.set(f.codigo_pdv, (byPdv.get(f.codigo_pdv) || 0) + 1);
-    }
-    let slides = 1; // Cover
-    byPdv.forEach((count) => {
-      slides += Math.ceil(count / 4);
-    });
-    return slides;
-  }, [selectedPhotosForPptx]);
-
-  const handleEmitMonthlyPptx = async () => {
-    if (!activeSession || activeSession.rol !== 'ADMIN') return;
-    if (emissionStatus?.emitida && !allowReemit) {
-      onNotify('La presentación del mes ya fue emitida. Activa "Permitir reemitir" para reemplazarla.');
-      return;
-    }
-    if (selectedPhotosForPptx.length === 0) {
-      onNotify('No hay fotos aprobadas seleccionadas para incluir en el PowerPoint.');
-      return;
-    }
-
-    setGeneratingPptx(true);
-    setPptxProgressMsg('Descargando imágenes en alta resolución...');
-    try {
-      const imageBase64Map: Record<string, string> = {};
-
-      if (activeSession.isLocalDemo) {
-        for (const f of selectedPhotosForPptx) {
-          if (f.local_data_url) imageBase64Map[f.id_registro] = f.local_data_url;
-        }
-      } else {
-        const driveIds = selectedPhotosForPptx
-          .map((f) => f.drive_file_id)
-          .filter((id): id is string => Boolean(id));
-
-        // Fetch in batches of 8 to avoid Apps Script response size spikes
-        for (let i = 0; i < driveIds.length; i += 8) {
-          const chunkIds = driveIds.slice(i, i + 8);
-          setPptxProgressMsg(
-            `Descargando fotos (${Math.min(i + chunkIds.length, driveIds.length)}/${driveIds.length})...`,
-          );
-          const batchData = await callAppsScriptAction<Record<string, string>>(
-            'obtenerImagenesBase64',
-            {
-              adminPin: activeSession.pin,
-              driveFileIds: chunkIds,
-            },
-            scriptUrl,
-          );
-          if (batchData && typeof batchData === 'object') {
-            Object.entries(batchData).forEach(([fid, b64]) => {
-              if (typeof b64 === 'string' && b64) imageBase64Map[fid] = b64;
-            });
-          }
-        }
-      }
-
-      setPptxProgressMsg('Construyendo diapositivas PowerPoint 16:9...');
-      const result = await generateCostaSurPptx({
-        coverTitle: adminCoverTitle.trim() || 'DISTRITO COSTA SUR',
-        periodo: activeSession.sessionData.periodo,
-        pdvs: adminPdvs,
-        selectedPhotos: selectedPhotosForPptx,
-        imageBase64Map,
-      });
-
-      if (activeSession.isLocalDemo) {
-        const nextStatus: CostaSurEmissionStatus = {
-          emitida: true,
-          periodo: activeSession.sessionData.periodo,
-          nombreArchivo: result.fileName,
-          fechaEmision: new Date().toISOString(),
-          totalDiapositivas: result.totalSlides,
-        };
-        saveLocalEmissionStatus(nextStatus);
-        setEmissionStatus(nextStatus);
-        onNotify(`PowerPoint descargado (${result.totalSlides} diapositivas).`);
-      } else {
-        setPptxProgressMsg('Archivando .pptx en Google Drive...');
-        try {
-          const saved = await callAppsScriptAction<unknown>(
-            'guardarPresentacionMensualDrive',
-            {
-              adminPin: activeSession.pin,
-              base64Pptx: result.base64Pptx,
-              forzarReemision: allowReemit,
-              tituloPersonalizado: adminCoverTitle.trim() || 'DISTRITO COSTA SUR',
-              totalDiapositivas: result.totalSlides,
-              pdvsIncluidos: result.pdvsIncluidos,
-            },
-            scriptUrl,
-          );
-          if (saved) {
-            setEmissionStatus({
-              ...normalizeEmissionStatus(saved, activeSession.sessionData.periodo),
-              emitida: true,
-            });
-          }
-          onNotify(`Presentación descargada y guardada en Drive (${result.totalSlides} diapositivas).`);
-        } catch (driveErr) {
-          onNotify(
-            `PowerPoint descargado localmente. Aviso Drive: ${
-              driveErr instanceof Error ? driveErr.message : 'no se pudo archivar'
-            }`,
-          );
-        }
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'No se pudo generar la presentación .pptx.');
+    } catch {
+      onNotify('No se pudo actualizar el estado de la foto.');
     } finally {
-      setGeneratingPptx(false);
-      setPptxProgressMsg('');
+      setReviewBusyId(null);
     }
   };
 
-  // Filtered Admin Gallery
-  const filteredAdminGallery = useMemo(() => {
-    return adminPhotos.filter((f) => {
-      if (adminFilterPdv !== 'ALL' && f.codigo_pdv !== adminFilterPdv) return false;
-      if (adminFilterStatus !== 'ALL' && f.estado !== adminFilterStatus) return false;
-      return true;
+  const handleConfirmDeletePhoto = async () => {
+    if (!deletePhotoConfirm) return;
+    try {
+      if (isCloudTeam && activeTeam) {
+        await deleteAlbumPhotoDoc(activeTeam.id, deletePhotoConfirm.id);
+      } else {
+        const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+        persistLocal({photos: current.photos.filter((p) => p.id !== deletePhotoConfirm.id)});
+      }
+      if (inspectPhoto?.id === deletePhotoConfirm.id) setInspectPhoto(null);
+      setDeletePhotoConfirm(null);
+      onNotify('Registro de foto eliminado.');
+    } catch {
+      onNotify('No se pudo eliminar el registro.');
+    }
+  };
+
+  // --- Editable Slots Management ---
+  const handleAddCustomSlot = () => {
+    const label = newSlotName.trim();
+    if (!label) return;
+    if (slotsDraft.length >= 20) {
+      onNotify('Máximo 20 ranuras de fotos por equipo.');
+      return;
+    }
+    const nextSlot: AlbumSlotDefinition = {
+      id: makeAlbumSafeId('slot'),
+      ranura: label.slice(0, 100),
+      shortLabel: label.slice(0, 60),
+      required: newSlotRequired,
+      hint: newSlotHint.trim().slice(0, 240) || 'Toma la foto clara con geolocalización.',
+      recommendedOrientation: 'any',
+    };
+    setSlotsDraft((prev) => [...prev, nextSlot]);
+    setNewSlotName('');
+    setNewSlotHint('');
+    setNewSlotRequired(false);
+  };
+
+  const handleMoveSlot = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= slotsDraft.length) return;
+    setSlotsDraft((prev) => {
+      const copy = [...prev];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return copy;
     });
-  }, [adminPhotos, adminFilterPdv, adminFilterStatus]);
+  };
 
-  // Leader 5-step progress metrics
-  const leaderPhotos = activeSession?.rol === 'LIDER' ? activeSession.sessionData.fotos : [];
-  const leaderCompletedSteps = useMemo(() => {
-    return COSTA_SUR_SLOTS.filter((slot) =>
-      leaderPhotos.some(
-        (f) => f.ranura === slot.ranura && f.estado !== 'DEVUELTA',
-      ),
-    ).length;
-  }, [leaderPhotos]);
+  const handleSaveSlotsConfig = async () => {
+    if (slotsDraft.length === 0) {
+      onNotify('Debe existir al menos 1 ranura de foto.');
+      return;
+    }
+    setSavingSlots(true);
+    try {
+      const nextCfg: AlbumTeamConfig = {
+        ...config,
+        tituloPortadaDefault: coverTitleDraft.trim() || config.tituloPortadaDefault,
+        periodoActivo: periodo,
+        slots: slotsDraft,
+      };
+      if (isCloudTeam && activeTeam) {
+        await saveTeamAlbumConfig(activeTeam.id, nextCfg, currentUserId);
+        setConfig(nextCfg);
+      } else {
+        persistLocal({config: nextCfg});
+      }
+      onNotify('Configuración de ranuras guardada para todo el equipo.');
+    } catch {
+      onNotify('No se pudo guardar la configuración de ranuras.');
+    } finally {
+      setSavingSlots(false);
+    }
+  };
 
-  const leaderExtraPhotos = useMemo(
-    () => leaderPhotos.filter((f) => !COSTA_SUR_SLOTS.some((s) => s.ranura === f.ranura)),
-    [leaderPhotos],
-  );
+  // --- Google Drive Helpers (Always Explicit Confirmation!) ---
+  const resolveValidDriveToken = async (): Promise<string | null> => {
+    if (driveToken) return driveToken;
+    if (onRequestDriveAuth) {
+      return await onRequestDriveAuth();
+    }
+    return null;
+  };
 
-  const photoCapturesOnly = useMemo(
-    () => captures.filter((c) => c.mediaType === 'photo'),
-    [captures],
-  );
+  const requestDriveBackupSinglePhoto = (photo: AlbumPhotoRecord) => {
+    if (!photo.thumbnailDataUrl) {
+      onNotify('Esta entrada no tiene imagen adjunta.');
+      return;
+    }
+    setDriveConfirm({
+      title: 'Confirmar respaldo de foto en Google Drive',
+      folderLabel: `GeoCam / Álbum de Fotos - ${photo.periodo} - ${photo.nombrePdv}`,
+      itemsSummary: [`${photo.nombrePdv} · ${photo.ranura}`],
+      onConfirm: async (token) => {
+        const uploaded = await uploadAlbumPhotoToGoogleDrive(
+          token,
+          photo.periodo,
+          photo.nombrePdv,
+          photo.ranura,
+          photo.thumbnailDataUrl!,
+        );
+        if (isCloudTeam && activeTeam) {
+          await attachDriveBackupToAlbumPhotoDoc(
+            activeTeam.id,
+            photo.id,
+            uploaded.fileId,
+            uploaded.webViewLink,
+          );
+        } else {
+          const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+          persistLocal({
+            photos: current.photos.map((p) =>
+              p.id === photo.id
+                ? {...p, driveFileId: uploaded.fileId, driveUrl: uploaded.webViewLink}
+                : p,
+            ),
+          });
+        }
+        onNotify('Foto respaldada en tu Google Drive.');
+      },
+    });
+  };
 
-  return (
-    <div className="h-full flex flex-col bg-[#F6F7FB] overflow-hidden">
-      {/* 4-Color Corporate Brand Stripe (Popsy Magenta · Café Crema · Cookie Jaar Mint · Juan Valdez Rojo) */}
-      <div className="h-1.5 w-full grid grid-cols-4 shrink-0">
-        <div className="bg-[#A80054]" />
-        <div className="bg-[#ECD5B0]" />
-        <div className="bg-[#95D5CE]" />
-        <div className="bg-[#B30838]" />
+  const requestDriveBackupAllPeriodPhotos = () => {
+    const candidates = photos.filter((p) => p.thumbnailDataUrl && !p.driveUrl);
+    if (candidates.length === 0) {
+      onNotify('Todas las fotos de este periodo ya están respaldadas en Google Drive.');
+      return;
+    }
+    setDriveConfirm({
+      title: 'Confirmar respaldo masivo en Google Drive',
+      folderLabel: `GeoCam / Álbum de Fotos - ${periodo} / [Cada Tienda]`,
+      itemsSummary: candidates
+        .slice(0, 12)
+        .map((c) => `${c.nombrePdv} · ${c.ranura}`)
+        .concat(
+          candidates.length > 12 ? [`... y ${candidates.length - 12} fotos adicionales`] : [],
+        ),
+      onConfirm: async (token) => {
+        let okCount = 0;
+        for (const ph of candidates) {
+          if (!ph.thumbnailDataUrl) continue;
+          const uploaded = await uploadAlbumPhotoToGoogleDrive(
+            token,
+            ph.periodo,
+            ph.nombrePdv,
+            ph.ranura,
+            ph.thumbnailDataUrl,
+          );
+          if (isCloudTeam && activeTeam) {
+            await attachDriveBackupToAlbumPhotoDoc(
+              activeTeam.id,
+              ph.id,
+              uploaded.fileId,
+              uploaded.webViewLink,
+            );
+          } else {
+            const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+            persistLocal({
+              photos: current.photos.map((p) =>
+                p.id === ph.id
+                  ? {...p, driveFileId: uploaded.fileId, driveUrl: uploaded.webViewLink}
+                  : p,
+              ),
+            });
+          }
+          okCount++;
+        }
+        onNotify(`${okCount} fotos respaldadas en Google Drive.`);
+      },
+    });
+  };
+
+  const handleDownloadPptx = async (alsoUploadToDrive: boolean) => {
+    const validPhotos = photos.filter((p) => {
+      if (p.estado === 'NO_APLICA' || !p.thumbnailDataUrl) return false;
+      return onlyApprovedExport ? p.estado === 'APROBADA' : true;
+    });
+    if (validPhotos.length === 0) {
+      onNotify('No hay fotos disponibles para generar la presentación en este periodo.');
+      return;
+    }
+
+    if (alsoUploadToDrive) {
+      setDriveConfirm({
+        title: 'Emitir y respaldar presentación PowerPoint en Drive',
+        folderLabel: `GeoCam / Álbum de Fotos - ${periodo}`,
+        itemsSummary: [
+          `Presentación .pptx (${validPhotos.length} fotos de ${pdvs.length} tiendas)`,
+          'También se descargará una copia en tu dispositivo.',
+        ],
+        onConfirm: async (token) => {
+          const result = await generateNativeAlbumPptx({
+            titulo: coverTitleDraft.trim() || config.tituloPortadaDefault,
+            periodo,
+            teamName: activeTeam?.name || 'GeoCam',
+            pdvs,
+            photos: validPhotos,
+            onlyApproved: onlyApprovedExport,
+          });
+          triggerBrowserDownload(result.blob, result.fileName);
+          const uploaded = await uploadAlbumPptxToGoogleDrive(
+            token,
+            periodo,
+            result.fileName,
+            result.blob,
+          );
+          const emissionBase: Omit<AlbumEmissionRecord, 'id' | 'teamId'> = {
+            periodo,
+            titulo: coverTitleDraft.trim() || config.tituloPortadaDefault,
+            nombreArchivo: result.fileName,
+            driveUrl: uploaded.webViewLink,
+            totalDiapositivas: result.totalSlides,
+            emitidaPorUid: currentUserId,
+            emitidaPorNombre: currentUserName || 'Administrador',
+            fechaEmisionIso: new Date().toISOString(),
+          };
+          if (isCloudTeam && activeTeam) {
+            const saved = await saveAlbumEmissionDoc(activeTeam.id, emissionBase);
+            setEmissions((prev) => [saved, ...prev]);
+          } else {
+            const current = loadLocalNativeAlbumState(activeTeam?.id || 'local_team');
+            const saved: AlbumEmissionRecord = {
+              id: makeAlbumSafeId('emi'),
+              teamId: activeTeam?.id || 'local_team',
+              ...emissionBase,
+            };
+            persistLocal({emissions: [saved, ...current.emissions]});
+          }
+          onNotify(`Presentación emitida (${result.totalSlides} diapositivas) y guardada en Drive.`);
+        },
+      });
+      return;
+    }
+
+    setExportBusy(true);
+    try {
+      const result = await generateNativeAlbumPptx({
+        titulo: coverTitleDraft.trim() || config.tituloPortadaDefault,
+        periodo,
+        teamName: activeTeam?.name || 'GeoCam',
+        pdvs,
+        photos: validPhotos,
+        onlyApproved: onlyApprovedExport,
+      });
+      triggerBrowserDownload(result.blob, result.fileName);
+      onNotify(`PowerPoint descargado (${result.totalSlides} diapositivas).`);
+    } catch {
+      onNotify('No se pudo generar la presentación PowerPoint.');
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleDownloadPhotosZip = async () => {
+    const validPhotos = photos.filter((p) => p.thumbnailDataUrl);
+    if (validPhotos.length === 0) {
+      onNotify('No hay fotos cargadas en este periodo.');
+      return;
+    }
+    setExportBusy(true);
+    try {
+      const zip = new JSZip();
+      for (let i = 0; i < validPhotos.length; i++) {
+        const ph = validPhotos[i];
+        if (!ph.thumbnailDataUrl) continue;
+        const blob = await dataUrlToBlob(ph.thumbnailDataUrl);
+        const folder = ph.nombrePdv.replace(/[^a-zA-Z0-9À-ÿ _-]/g, '').trim() || ph.codigoPdv;
+        const safeSlot = ph.ranura.replace(/[^a-zA-Z0-9À-ÿ _-]/g, '').trim() || `foto_${i + 1}`;
+        zip.file(`${folder}/${safeSlot}_${i + 1}.jpg`, blob);
+      }
+      const out = await zip.generateAsync({type: 'blob'});
+      triggerBrowserDownload(out, `Album_Fotos_${periodo}.zip`);
+      onNotify(`Archivo ZIP descargado (${validPhotos.length} fotos).`);
+    } catch {
+      onNotify('No se pudo generar el archivo ZIP.');
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const executeConfirmedDriveAction = async () => {
+    if (!driveConfirm) return;
+    setDriveBusy(true);
+    try {
+      const token = await resolveValidDriveToken();
+      if (!token) {
+        onNotify('Conecta tu cuenta de Google con permiso de Drive para continuar.');
+        return;
+      }
+      await driveConfirm.onConfirm(token);
+      setDriveConfirm(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'DRIVE_UNAUTHORIZED') {
+        onNotify('Sesión de Google Drive expirada. Vuelve a autorizar tu cuenta.');
+      } else {
+        onNotify('No se pudo completar el respaldo en Google Drive.');
+      }
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  // --- Helper: Status text styling (No candy pills — clean semantic text + crisp icon) ---
+  const renderStatusLabel = (estado: AlbumEstadoFoto) => {
+    if (estado === 'APROBADA') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Aprobada
+        </span>
+      );
+    }
+    if (estado === 'DEVUELTA') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+          <XCircle className="w-3.5 h-3.5" />
+          Devuelta
+        </span>
+      );
+    }
+    if (estado === 'NO_APLICA') {
+      return <span className="text-xs font-semibold text-slate-500">No aplica</span>;
+    }
+    return <span className="text-xs font-semibold text-amber-700">Pendiente</span>;
+  };
+
+  // ============================================================================
+  // RENDER: LOADING STATE
+  // ============================================================================
+  if (loading) {
+    return (
+      <div className="h-full flex items-center justify-center bg-[#F4F6F9] p-6">
+        <div className="text-center space-y-2.5">
+          <Loader2
+            className="w-8 h-8 animate-spin mx-auto"
+            style={{color: uiTheme.primary}}
+          />
+          <p className="text-sm font-semibold text-slate-700">
+            Sincronizando Álbum de Fotos del equipo...
+          </p>
+        </div>
       </div>
+    );
+  }
 
-      {/* Top Module Bar */}
-      <header className="bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBackToCamera}
-            aria-label="Volver a Cámara"
-            className="hidden lg:inline-flex min-h-[40px] px-3 items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer shrink-0"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Cámara</span>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate leading-tight">
-              Álbum de Fotos · Costa Sur
-            </h1>
-            <p className="text-[11px] text-slate-500 truncate">
-              {isOfficialCostaSur
-                ? `Costa Sur conectado · ${formatPeriodoLabelEs(activeSession?.sessionData.periodo || getCurrentPeriodoYm())}`
-                : isConnectedMode
-                ? `Documento propio conectado · ${formatPeriodoLabelEs(activeSession?.sessionData.periodo || getCurrentPeriodoYm())}`
-                : `Modo Local GeoCam · ${formatPeriodoLabelEs(getCurrentPeriodoYm())}`}
-            </p>
+  // ============================================================================
+  // RENDER: STORE DETAIL WORKSPACE (FOR STORE LEADERS OR ADMIN INSPECTING A STORE)
+  // ============================================================================
+  const renderStoreWorkspace = (pdv: AlbumPdvRecord) => {
+    const needsPinUnlock =
+      !isSupervisorOrAbove && pdv.hasPin && Boolean(pdv.pinHash) && !unlockedPdvIds.includes(pdv.id);
+
+    if (needsPinUnlock) {
+      return (
+        <div className="max-w-md mx-auto mt-6 bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+              style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+            >
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">
+                {ALBUM_BRAND_META[pdv.marca].label} · {pdv.codigoPdv}
+              </p>
+              <h2 className="text-base font-bold text-slate-900 truncate">{pdv.nombrePdv}</h2>
+            </div>
+          </div>
+
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Esta tienda tiene activado un PIN opcional de privacidad. Ingrésalo para abrir tus
+            evidencias del mes.
+          </p>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">PIN de la tienda</label>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={pinEntry}
+              onChange={(e) => {
+                setPinEntry(e.target.value);
+                setPinEntryError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleUnlockPdvWithPin(pdv);
+              }}
+              placeholder="••••"
+              className="w-full h-12 rounded-xl border border-slate-300 px-4 text-center text-lg font-mono-tabular tracking-[0.35em] focus:outline-none focus:border-slate-900"
+            />
+            {pinEntryError && (
+              <p className="text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {pinEntryError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex gap-2">
+            {pdvs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPdvId(null);
+                  setPinEntry('');
+                }}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                Cambiar tienda
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleUnlockPdvWithPin(pdv)}
+              style={{background: uiTheme.activeBg}}
+              className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold cursor-pointer"
+            >
+              Desbloquear tienda
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const storePhotos = getStorePhotos(pdv);
+    const activeSlots = config.slots.length > 0 ? config.slots : DEFAULT_ALBUM_SLOTS;
+    const completedSlots = activeSlots.filter((slot) =>
+      storePhotos.some((p) => p.ranura === slot.ranura && p.estado !== 'DEVUELTA'),
+    ).length;
+    const approvedCount = storePhotos.filter((p) => p.estado === 'APROBADA').length;
+    const brand = ALBUM_BRAND_META[pdv.marca];
+
+    return (
+      <div className="space-y-5">
+        {/* Store Header Bar */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              {(isSupervisorOrAbove || pdvs.length > 1) && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPdvId(null)}
+                  aria-label="Volver al listado"
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span className="font-bold" style={{color: brand.textHex}}>
+                    {brand.label}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular">{pdv.codigoPdv}</span>
+                  {pdv.ciudad && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{pdv.ciudad}</span>
+                    </>
+                  )}
+                </div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate mt-0.5">
+                  {pdv.nombrePdv}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {pdv.assignedEmail
+                    ? `Responsable: ${pdv.assignedName || pdv.assignedEmail} · ${pdv.assignedEmail}`
+                    : 'Sin correo asignado aún'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(isSupervisorOrAbove || config.permitirPinLider) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinConfigModalPdv(pdv);
+                    setNewPinDraft('');
+                  }}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  {pdv.hasPin ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                  <span>{pdv.hasPin ? 'PIN activo' : 'Poner PIN opcional'}</span>
+                </button>
+              )}
+              {isSupervisorOrAbove && (
+                <button
+                  type="button"
+                  onClick={() => openEditPdvModal(pdv)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar tienda</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Progress Strip */}
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-4 text-xs text-slate-600 font-mono-tabular">
+              <span>
+                Avance:{' '}
+                <strong className="text-slate-900">
+                  {completedSlots}/{activeSlots.length}
+                </strong>{' '}
+                ranuras
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Aprobadas: <strong className="text-emerald-700">{approvedCount}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Solo geolocalización (sin tarjeta)</span>
+            </div>
+            <div className="w-full sm:w-44 h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.round((completedSlots / Math.max(1, activeSlots.length)) * 100)}%`,
+                  background: uiTheme.activeBg,
+                }}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setGuideModalOpen(true)}
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4 text-[#C8105E]" />
-            <span className="hidden sm:inline">Guía</span>
-          </button>
+        {/* Editable Photo Slots Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {activeSlots.map((slot) => {
+            const slotPhotos = storePhotos.filter((p) => p.ranura === slot.ranura);
+            const latest = slotPhotos[0] || null;
+            const isApproved = latest?.estado === 'APROBADA';
 
-          <button
-            type="button"
-            onClick={() => {
-              setUrlDraft(scriptUrl);
-              setConnectionError('');
-              setConnectionInfo('');
-              setProvisionError('');
-              setConfigTab('create');
-              setConfigModalOpen(true);
-            }}
-            className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-              isConnectedMode
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
-            }`}
-          >
-            {isConnectedMode ? (
-              <FolderPlus className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <Link2 className="w-4 h-4 text-amber-700" />
-            )}
-            <span>{isOfficialCostaSur ? 'Mi Documento' : isConnectedMode ? 'Mi Servidor' : 'Conectar'}</span>
-          </button>
-
-          {activeSession && (
-            <button
-              type="button"
-              onClick={handleSignOutSession}
-              aria-label="Cerrar sesión del álbum"
-              className="min-h-[40px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:text-red-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Salir</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Main Scrollable Stage */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
-        <div className="max-w-6xl mx-auto space-y-5 pb-10">
-          {/* ==========================================================
-              1. LOGIN SCREEN (No active session yet)
-             ========================================================== */}
-          {!activeSession && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left: Brand Context & Integration Summary */}
-              <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-[#C8105E] text-white flex items-center justify-center shrink-0">
-                    <Store className="w-6 h-6" />
+            return (
+              <div
+                key={slot.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 leading-snug">
+                        {slot.ranura}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {slot.required ? 'Obligatoria' : 'Opcional'}
+                        {slot.recommendedOrientation === 'horizontal' ? ' · Horizontal' : ''}
+                      </p>
+                    </div>
+                    {latest ? (
+                      renderStatusLabel(latest.estado)
+                    ) : (
+                      <span className="text-xs font-medium text-slate-400">Sin foto</span>
+                    )}
                   </div>
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#C8105E]">
-                      Popsy & Juan Valdez
-                    </p>
-                    <h2 className="text-lg font-extrabold text-slate-900 leading-tight">
-                      Distrito Costa Sur
-                    </h2>
-                  </div>
-                </div>
 
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Captura los 5 ángulos oficiales directamente con la cámara verificada de{' '}
-                  <strong className="text-slate-900">GeoCam</strong> (marca de agua, GPS y código
-                  único) y genera el informe mensual en PowerPoint{' '}
-                  <span className="font-mono font-semibold text-slate-800">.pptx</span>.
-                </p>
+                  {slot.hint && (
+                    <p className="text-xs text-slate-500 leading-relaxed">{slot.hint}</p>
+                  )}
 
-                <div className="divide-y divide-slate-100 border-t border-b border-slate-100 text-xs">
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Servidor activo</span>
-                    <span
-                      className={`font-bold ${
-                        isConnectedMode ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
+                  {/* Admin Return Note Callout */}
+                  {latest?.estado === 'DEVUELTA' && latest.observacionAdmin && (
+                    <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-800">
+                      <strong>Observación del administrador:</strong> {latest.observacionAdmin}
+                    </div>
+                  )}
+
+                  {/* Photo Thumbnail */}
+                  {latest?.thumbnailDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectPhoto(latest);
+                        setReturnNoteDraft(latest.observacionAdmin || '');
+                      }}
+                      className="block w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-950 relative group cursor-pointer"
                     >
-                      {isOfficialCostaSur
-                        ? 'Costa Sur (Preconfigurado)'
-                        : isConnectedMode
-                        ? 'Documento propio vinculado'
-                        : 'Modo Local'}
-                    </span>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Puntos de venta cargados</span>
-                    <span className="font-bold text-slate-900 font-mono">
-                      {loadingCatalog ? 'Cargando...' : pdvCatalog.length}
-                    </span>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Cámara vinculada</span>
-                    <span className="font-bold text-[#C8105E]">GeoCam + Marca de Agua</span>
-                  </div>
+                      <img
+                        src={latest.thumbnailDataUrl}
+                        alt={slot.ranura}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-44 object-cover group-hover:opacity-95 transition-opacity"
+                      />
+                      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] text-white bg-black/60 backdrop-blur-xs rounded-lg px-2.5 py-1">
+                        <span className="truncate font-mono-tabular">
+                          {latest.codigoVerificacion || latest.origenApp || 'Foto'}
+                        </span>
+                        <span>{latest.driveUrl ? 'En Drive' : 'Ver detalle'}</span>
+                      </div>
+                    </button>
+                  )}
                 </div>
 
-                {/* New Users: Create their own Drive Folder + Google Sheet with exact 4-tab structure */}
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                  <div className="flex items-start gap-2.5">
-                    <FileSpreadsheet className="w-4 h-4 text-[#00897B] shrink-0 mt-0.5" />
-                    <p className="text-xs text-slate-700 leading-relaxed">
-                      <strong className="text-slate-900">¿Eres un usuario o distrito nuevo?</strong>{' '}
-                      Crea automáticamente en tu propio Google Drive el documento de Google Sheets y
-                      carpetas (<span className="font-mono">Config, PDVs, Fotos, Emisiones</span>)
-                      para manejar tus propios puntos de venta.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUrlDraft(scriptUrl);
-                      setProvisionError('');
-                      setConfigTab('create');
-                      setConfigModalOpen(true);
-                    }}
-                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#00897B] hover:opacity-95 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <FolderPlus className="w-4 h-4" />
-                    <span>Crear mi propio documento en Drive</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Right: Role Login Card */}
-              <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-                <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginRole('LIDER');
-                      setLoginError('');
-                    }}
-                    className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-                      loginRole === 'LIDER'
-                        ? 'bg-[#C8105E] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Líder de Punto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginRole('ADMIN');
-                      setLoginError('');
-                    }}
-                    className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-                      loginRole === 'ADMIN'
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Administrador
-                  </button>
-                </div>
-
-                <form onSubmit={handleLogin} className="mt-5 space-y-4">
-                  {loginRole === 'LIDER' && (
+                {/* Slot Actions */}
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                  {(!isApproved || isSupervisorOrAbove) && (
                     <>
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700">
-                          Filtrar marca
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(
-                            [
-                              {id: 'ALL', label: 'Todas'},
-                              {id: 'POPSY', label: 'Solo Popsy'},
-                              {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setBrandFilter(opt.id)}
-                              className={`min-h-[42px] px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                                brandFilter === opt.id
-                                  ? opt.id === 'POPSY'
-                                    ? 'bg-[#C8105E] border-[#C8105E] text-white'
-                                    : opt.id === 'JUAN_VALDEZ'
-                                    ? 'bg-[#B30838] border-[#B30838] text-white'
-                                    : 'bg-slate-900 border-slate-900 text-white'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onLaunchCameraForSlot({
+                            pdvId: pdv.id,
+                            codigoPdv: pdv.codigoPdv,
+                            nombrePdv: pdv.nombrePdv,
+                            marca: pdv.marca,
+                            ranura: slot.ranura,
+                          })
+                        }
+                        style={{background: uiTheme.activeBg}}
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <Camera className="w-4 h-4" />
+                        <span>{latest ? 'Repetir con GeoCam' : 'Tomar con GeoCam'}</span>
+                      </button>
 
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="costa-sur-pdv-select"
-                          className="text-xs font-bold text-slate-700"
+                      <button
+                        type="button"
+                        onClick={() => handlePickFileForSlot(pdv, slot.ranura)}
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Archivo</span>
+                      </button>
+
+                      {!slot.required && latest?.estado !== 'NO_APLICA' && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkSlotNotApplicable(pdv, slot.ranura)}
+                          className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap"
                         >
-                          Punto de Venta (PDV)
-                        </label>
-                        <select
-                          id="costa-sur-pdv-select"
-                          value={selectedPdvCode}
-                          onChange={(e) => setSelectedPdvCode(e.target.value)}
-                          className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8105E]"
-                        >
-                          {filteredLoginPdvs.map((p) => (
-                            <option key={p.codigo_pdv} value={p.codigo_pdv}>
-                              {p.marca === 'JUAN_VALDEZ' ? '[JV] ' : '[POPSY] '}
-                              {p.nombre_pdv} ({p.ciudad})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                          No aplica
+                        </button>
+                      )}
                     </>
                   )}
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="costa-sur-pin-input"
-                      className="text-xs font-bold text-slate-700 flex items-center justify-between"
-                    >
-                      <span>
-                        {loginRole === 'ADMIN' ? 'PIN Maestro de Administrador' : 'PIN del Punto de Venta'}
-                      </span>
-                      {!isConnectedMode && (
-                        <span className="text-[11px] font-medium text-amber-700">
-                          Modo local: usa cualquier PIN
-                        </span>
-                      )}
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        id="costa-sur-pin-input"
-                        type="password"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        value={pinInput}
-                        onChange={(e) => setPinInput(e.target.value)}
-                        placeholder={
-                          loginRole === 'ADMIN'
-                            ? 'Ingresa el PIN maestro'
-                            : 'Ingresa el PIN de tu PDV'
-                        }
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 pl-10 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8105E]"
-                      />
-                    </div>
-                  </div>
-
-                  {loginError && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-800 flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{loginError}</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={loginBusy}
-                    className={`w-full min-h-[48px] rounded-xl text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-opacity hover:opacity-95 disabled:opacity-50 cursor-pointer ${
-                      loginRole === 'ADMIN' ? 'bg-slate-900' : 'bg-[#C8105E]'
-                    }`}
-                  >
-                    {loginBusy ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Validando acceso...</span>
-                      </>
-                    ) : (
-                      <span>
-                        {loginRole === 'ADMIN'
-                          ? 'Ingresar al Panel Administrador'
-                          : 'Ingresar al Álbum del Punto'}
-                      </span>
-                    )}
-                  </button>
-                </form>
-              </div>
-            </div>
-          )}
-
-          {/* ==========================================================
-              2. LÍDER VIEW (5 Official Steps + Direct GeoCam Capture)
-             ========================================================== */}
-          {activeSession && activeSession.rol === 'LIDER' && activeSession.sessionData.pdv && (
-            <>
-              {/* PDV Banner + Progress */}
-              <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider">
-                      <span
-                        className={
-                          activeSession.sessionData.pdv.marca === 'JUAN_VALDEZ'
-                            ? 'text-[#B30838]'
-                            : 'text-[#C8105E]'
-                        }
-                      >
-                        {activeSession.sessionData.pdv.marca === 'JUAN_VALDEZ'
-                          ? 'Juan Valdez'
-                          : 'Popsy'}
-                      </span>
-                      <span className="text-slate-300">·</span>
-                      <span className="font-mono text-slate-600">
-                        {activeSession.sessionData.pdv.codigo_pdv}
-                      </span>
-                      <span className="text-slate-300">·</span>
-                      <span className="text-slate-600">
-                        {activeSession.sessionData.pdv.ciudad}
-                      </span>
-                    </div>
-                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
-                      {activeSession.sessionData.pdv.nombre_pdv}
-                    </h2>
-                    {activeSession.sessionData.pdv.direccion_oficial && (
-                      <p className="text-xs text-slate-500 flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">
-                          {activeSession.sessionData.pdv.direccion_oficial}
-                        </span>
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`text-xs font-bold ${
-                        activeSession.sessionData.ventanaAbierta
-                          ? 'text-emerald-700'
-                          : 'text-red-700'
-                      }`}
-                    >
-                      {activeSession.sessionData.ventanaAbierta
-                        ? 'Ventana ABIERTA'
-                        : 'Ventana CERRADA'}
-                    </span>
+                  {latest?.thumbnailDataUrl && !latest.driveUrl && (
                     <button
                       type="button"
-                      onClick={() => void refreshActiveSession()}
-                      disabled={syncingData}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => requestDriveBackupSinglePhoto(latest)}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${syncingData ? 'animate-spin' : ''}`} />
-                      <span>Actualizar</span>
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>Drive</span>
                     </button>
-                  </div>
-                </div>
+                  )}
 
-                {/* Progress Bar */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-slate-600">Avance del mes ({formatPeriodoLabelEs(activeSession.sessionData.periodo)})</span>
-                    <span className="font-mono text-slate-900">
-                      {leaderCompletedSteps} / {COSTA_SUR_SLOTS.length} completadas
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.round((leaderCompletedSteps / COSTA_SUR_SLOTS.length) * 100)}%`,
-                        background:
-                          activeSession.sessionData.pdv.marca === 'JUAN_VALDEZ'
-                            ? '#B30838'
-                            : 'linear-gradient(90deg, #C8105E 0%, #4DB6AC 100%)',
-                      }}
-                    />
-                  </div>
-                </div>
-              </section>
-
-              {/* 5 Official Slots Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {COSTA_SUR_SLOTS.map((slot, index) => {
-                  const slotPhotos = leaderPhotos.filter((f) => f.ranura === slot.ranura);
-                  const latest = slotPhotos[0] || null;
-                  const isNoAplica = latest?.estado === 'NO_APLICA';
-                  const isApproved = latest?.estado === 'APROBADA';
-                  const isReturned = latest?.estado === 'DEVUELTA';
-                  const thumbUrl = latest ? buildDriveImageThumbUrl(latest) : '';
-
-                  return (
-                    <article
-                      key={slot.ranura}
-                      className={`bg-white rounded-3xl border p-4 flex flex-col justify-between gap-3.5 shadow-xs ${
-                        isReturned
-                          ? 'border-red-300 ring-1 ring-red-200'
-                          : isApproved
-                          ? 'border-emerald-300'
-                          : 'border-slate-200'
-                      }`}
+                  {latest && (isSupervisorOrAbove || (config.permitirEliminarLider && !isApproved)) && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletePhotoConfirm(latest)}
+                      aria-label="Eliminar foto"
+                      className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
                     >
-                      <div className="space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                              Paso 0{index + 1} · {slot.required ? 'Obligatoria' : 'Opcional'}
-                            </p>
-                            <h3 className="text-sm font-extrabold text-slate-900 mt-0.5">
-                              {slot.ranura}
-                            </h3>
-                          </div>
-                          <span
-                            className={`text-[11px] font-extrabold shrink-0 ${
-                              isApproved
-                                ? 'text-emerald-700'
-                                : isReturned
-                                ? 'text-red-700'
-                                : isNoAplica
-                                ? 'text-slate-500'
-                                : latest
-                                ? 'text-amber-700'
-                                : 'text-slate-400'
-                            }`}
-                          >
-                            {isApproved
-                              ? 'Aprobada'
-                              : isReturned
-                              ? 'Devuelta'
-                              : isNoAplica
-                              ? 'No aplica'
-                              : latest
-                              ? 'Pendiente'
-                              : 'Sin foto'}
-                          </span>
-                        </div>
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
-                        {/* Preview or Hint */}
-                        {latest && !isNoAplica ? (
-                          <div className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-video border border-slate-200">
-                            {thumbUrl ? (
-                              <img
-                                src={thumbUrl}
-                                alt={slot.ranura}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
-                                Imagen en Google Drive
-                              </div>
-                            )}
-                            <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                              {thumbUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setFullscreenImage({
-                                      url: thumbUrl,
-                                      title: slot.ranura,
-                                      subtitle: latest.codigo_verificacion
-                                        ? `Código GeoCam: ${latest.codigo_verificacion}`
-                                        : activeSession.sessionData.pdv?.nombre_pdv,
-                                    })
-                                  }
-                                  aria-label="Ver foto ampliada"
-                                  className="min-w-[36px] min-h-[36px] rounded-xl bg-black/65 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                                >
-                                  <Eye className="w-4 h-4" />
-                                </button>
-                              )}
-                              {activeSession.sessionData.config?.permitirEliminarLider !== false &&
-                                !isApproved && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteTarget(latest)}
-                                    aria-label="Eliminar foto"
-                                    className="min-w-[36px] min-h-[36px] rounded-xl bg-red-600/85 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                            </div>
-                            {latest.codigo_verificacion && (
-                              <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-mono font-semibold">
-                                GeoCam · {latest.codigo_verificacion}
-                              </div>
-                            )}
-                          </div>
-                        ) : isNoAplica ? (
-                          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-4 flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-slate-600">
-                              Marcada como No aplica en este punto.
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(latest!)}
-                              className="text-xs font-bold text-red-600 hover:underline cursor-pointer"
-                            >
-                              Deshacer
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-slate-500 leading-relaxed bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                            {slot.hint}
-                          </p>
-                        )}
+  // ============================================================================
+  // MAIN RENDER
+  // ============================================================================
+  return (
+    <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+      <input
+        ref={excelInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={handleSelectExcelFile}
+      />
 
-                        {isReturned && latest?.observacion && (
-                          <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-900">
-                            <strong>Observación Admin:</strong> {latest.observacion}
-                          </div>
-                        )}
+      <div className="max-w-6xl mx-auto space-y-5">
+        {/* Top Module Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
+              Álbum de Fotos · {activeTeam?.name || 'Espacio Local'}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span>{formatAlbumPeriodoEs(periodo)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{isCloudTeam ? 'Sincronizado en tiempo real' : 'Modo Local'}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">
+                {pdvs.length} tienda{pdvs.length === 1 ? '' : 's'} · {stats.total} foto
+                {stats.total === 1 ? '' : 's'}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={periodo}
+              onChange={(e) => setPeriodo(e.target.value || getCurrentAlbumPeriodoYm())}
+              aria-label="Seleccionar mes"
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 font-mono-tabular focus:outline-none focus:border-slate-900"
+            />
+            {onOpenTeamHub && (
+              <button
+                type="button"
+                onClick={onOpenTeamHub}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+              >
+                <Users className="w-4 h-4" />
+                <span>Equipo</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Local Mode Gentle Notice */}
+        {!isCloudTeam && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-900">
+                Estás trabajando en Modo Local (sin nube)
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Puedes crear tiendas, importar Excel y generar PowerPoint aquí mismo. Inicia sesión
+                con Google para sincronizar con tu equipo y respaldar en Google Drive.
+              </p>
+            </div>
+            {onSignInGoogle && (
+              <button
+                type="button"
+                onClick={onSignInGoogle}
+                style={{background: uiTheme.activeBg}}
+                className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Iniciar sesión con Google
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* CASE A: STORE LEADER (NON-SUPERVISOR) */}
+        {!isSupervisorOrAbove ? (
+          pdvs.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
+              <div
+                className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+              >
+                <Store className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Aún no tienes una tienda asignada
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Tu administrador debe asignar tu correo a tu punto de venta desde{' '}
+                  <strong>Equipo</strong> o <strong>Álbum de Fotos</strong> para que entres directo
+                  a tu tienda.
+                </p>
+              </div>
+              {currentUserEmail && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono-tabular text-slate-700 truncate">
+                    {currentUserEmail}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(currentUserEmail).catch(() => {});
+                      onNotify('Tu correo fue copiado para compartirlo con el líder.');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copiar correo</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : selectedPdv ? (
+            renderStoreWorkspace(selectedPdv)
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm font-bold text-slate-800">
+                Tus tiendas asignadas ({pdvs.length})
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {pdvs.map((pdv) => {
+                  const brand = ALBUM_BRAND_META[pdv.marca];
+                  const count = getStorePhotos(pdv).length;
+                  return (
+                    <button
+                      key={pdv.id}
+                      type="button"
+                      onClick={() => setSelectedPdvId(pdv.id)}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 text-left hover:border-slate-300 transition-colors cursor-pointer space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs text-slate-500">
+                        <span className="font-bold" style={{color: brand.textHex}}>
+                          {brand.label}
+                        </span>
+                        <span className="font-mono-tabular">{pdv.codigoPdv}</span>
                       </div>
-
-                      {/* Slot Action Buttons */}
-                      <div className="space-y-2 pt-1">
-                        <button
-                          type="button"
-                          disabled={!activeSession.sessionData.ventanaAbierta}
-                          onClick={() => handleStartGeoCamSlotCapture(slot.ranura)}
-                          className="w-full min-h-[44px] rounded-xl bg-[#C8105E] hover:opacity-95 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Camera className="w-4 h-4" />
-                          <span>{latest && !isNoAplica ? 'Retomar con GeoCam' : 'Tomar con GeoCam'}</span>
-                        </button>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={!activeSession.sessionData.ventanaAbierta}
-                            onClick={() => setGalleryPickerSlot(slot.ranura)}
-                            className="min-h-[40px] px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5 text-[#4DB6AC]" />
-                            <span>Galería GeoCam</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={!activeSession.sessionData.ventanaAbierta}
-                            onClick={() => handleTriggerSlotFileUpload(slot.ranura)}
-                            className="min-h-[40px] px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Upload className="w-3.5 h-3.5 text-slate-600" />
-                            <span>Subir archivo</span>
-                          </button>
-                        </div>
-
-                        {!slot.required && !isNoAplica && !isApproved && (
-                          <button
-                            type="button"
-                            disabled={
-                              !activeSession.sessionData.ventanaAbierta ||
-                              statusBusyId === slot.ranura
-                            }
-                            onClick={() => void handleMarkNoAplica(slot.ranura)}
-                            className="w-full min-h-[38px] rounded-xl text-xs font-bold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                          >
-                            {statusBusyId === slot.ranura
-                              ? 'Marcando...'
-                              : 'No aplica en este punto'}
-                          </button>
-                        )}
+                      <p className="text-base font-bold text-slate-900 truncate">{pdv.nombrePdv}</p>
+                      <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+                        <span>{pdv.ciudad || 'Sin ciudad'}</span>
+                        <span className="font-mono-tabular font-semibold text-slate-700">
+                          {count} foto{count === 1 ? '' : 's'}
+                          {pdv.hasPin ? ' · PIN' : ''}
+                        </span>
                       </div>
-                    </article>
+                    </button>
                   );
                 })}
+              </div>
+            </div>
+          )
+        ) : /* CASE B: ADMINISTRATOR / GERENTE DE DISTRITO */ selectedPdv ? (
+          renderStoreWorkspace(selectedPdv)
+        ) : (
+          <div className="space-y-5">
+            {/* Admin Segmented Navigation */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                {(
+                  [
+                    {id: 'stores', label: `Tiendas (${pdvs.length})`, icon: Store},
+                    {id: 'review', label: `Revisión (${stats.pending})`, icon: ShieldCheck},
+                    {id: 'export', label: 'Cierre y Drive', icon: Presentation},
+                    {id: 'slots', label: `Ranuras (${config.slots.length})`, icon: SlidersHorizontal},
+                  ] as const
+                ).map((t) => {
+                  const Icon = t.icon;
+                  const active = adminTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setAdminTab(t.id)}
+                      style={active ? {background: uiTheme.activeBg} : undefined}
+                      className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                {/* Additional Evidence Card */}
-                <article className="bg-white rounded-3xl border border-dashed border-slate-300 p-4 flex flex-col justify-between gap-3.5">
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                      Complementario
-                    </p>
-                    <h3 className="text-sm font-extrabold text-slate-900">Evidencia adicional</h3>
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      Agrega fotos extra del punto (iluminación, fachada complementaria o detalle de
-                      mantenimiento).
-                    </p>
-                    {leaderExtraPhotos.length > 0 && (
-                      <div className="grid grid-cols-3 gap-1.5 pt-1">
-                        {leaderExtraPhotos.slice(0, 6).map((ex) => {
-                          const u = buildDriveImageThumbUrl(ex);
+              {adminTab === 'stores' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadSimplePdvExcelTemplate}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Plantilla Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => excelInputRef.current?.click()}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Subir Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCreatePdvModal}
+                    style={{background: uiTheme.activeBg}}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Nueva tienda</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* ADMIN TAB 1: STORES ROSTER & ZERO-STATE STARTER */}
+            {adminTab === 'stores' && (
+              <>
+                {pdvs.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+                    <div className="max-w-xl space-y-1.5">
+                      <h2 className="text-lg font-extrabold text-slate-900">
+                        Configura los puntos de venta de tu equipo
+                      </h2>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Todo funciona directamente desde GeoCam sin conectores externos ni errores
+                        de red. Elige cómo quieres cargar tus tiendas (Popsy, Juan Valdez o Cookie
+                        Jaar):
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-2">
+                          <FileSpreadsheet
+                            className="w-6 h-6"
+                            style={{color: uiTheme.primary}}
+                          />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            1. Subir plantilla Excel
+                          </h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Ideal para cargar 15 o más tiendas con sus correos de líder y PIN
+                            opcional en un solo paso.
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => excelInputRef.current?.click()}
+                            style={{background: uiTheme.activeBg}}
+                            className="w-full min-h-[42px] rounded-xl text-white text-xs font-bold cursor-pointer"
+                          >
+                            Subir archivo Excel (.xlsx)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadSimplePdvExcelTemplate}
+                            className="w-full min-h-[40px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            Descargar plantilla sencilla
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-2">
+                          <Plus className="w-6 h-6" style={{color: uiTheme.primary}} />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            2. Crear tienda manual
+                          </h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Agrega cada punto una por una eligiendo marca, ciudad y seleccionando el
+                            integrante de tu equipo.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={openCreatePdvModal}
+                          className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 cursor-pointer"
+                        >
+                          Agregar primera tienda
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-2">
+                          <Sparkles className="w-6 h-6" style={{color: uiTheme.primary}} />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            3. Cargar base Costa Sur
+                          </h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Precarga 12 puntos base de Popsy, Juan Valdez y Cookie Jaar listos para
+                            asignar correos y editar.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={seedingCostaSur}
+                          onClick={handleSeedCostaSur}
+                          className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-900 disabled:opacity-50 cursor-pointer"
+                        >
+                          {seedingCostaSur ? 'Cargando puntos...' : 'Cargar base Costa Sur'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {/* KPI Summary Bar */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                        <p className="text-xs text-slate-500">Tiendas activas</p>
+                        <p className="text-2xl font-extrabold text-slate-900 font-mono-tabular mt-1">
+                          {pdvs.length}
+                        </p>
+                      </div>
+                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                        <p className="text-xs text-slate-500">Fotos del mes</p>
+                        <p className="text-2xl font-extrabold text-slate-900 font-mono-tabular mt-1">
+                          {stats.total}
+                        </p>
+                      </div>
+                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                        <p className="text-xs text-slate-500">Aprobadas</p>
+                        <p className="text-2xl font-extrabold text-emerald-700 font-mono-tabular mt-1">
+                          {stats.approved}
+                        </p>
+                      </div>
+                      <div className="bg-white rounded-2xl border border-slate-200 p-4">
+                        <p className="text-xs text-slate-500">Por revisar</p>
+                        <p className="text-2xl font-extrabold text-amber-700 font-mono-tabular mt-1">
+                          {stats.pending}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Brand Filter + Search */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                        {(
+                          [
+                            {id: 'ALL', label: 'Todas'},
+                            {id: 'POPSY', label: 'Popsy'},
+                            {id: 'JUAN_VALDEZ', label: 'Juan Valdez'},
+                            {id: 'COOKIE_JAAR', label: 'Cookie Jaar'},
+                          ] as const
+                        ).map((b) => {
+                          const active = brandFilter === b.id;
                           return (
                             <button
-                              key={ex.id_registro}
+                              key={b.id}
                               type="button"
-                              onClick={() =>
-                                u &&
-                                setFullscreenImage({
-                                  url: u,
-                                  title: ex.ranura,
-                                  subtitle: ex.codigo_verificacion || ex.nombre_pdv,
-                                })
-                              }
-                              className="aspect-square rounded-xl overflow-hidden bg-slate-100 border border-slate-200 cursor-pointer"
+                              onClick={() => setBrandFilter(b.id)}
+                              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-slate-900 text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
                             >
-                              {u ? (
-                                <img
-                                  src={u}
-                                  alt={ex.ranura}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <ImageIcon className="w-4 h-4 m-auto text-slate-400" />
-                              )}
+                              {b.label}
                             </button>
                           );
                         })}
                       </div>
-                    )}
-                  </div>
 
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      disabled={!activeSession.sessionData.ventanaAbierta}
-                      onClick={() => handleStartGeoCamSlotCapture('Evidencia adicional')}
-                      className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" />
-                      <span>Tomar adicional con GeoCam</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!activeSession.sessionData.ventanaAbierta}
-                      onClick={() => setGalleryPickerSlot('Evidencia adicional')}
-                      className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-[#4DB6AC]" />
-                      <span>Elegir de Galería GeoCam</span>
-                    </button>
-                  </div>
-                </article>
-              </div>
-
-              <input
-                ref={slotFileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleSlotFileChosen}
-              />
-            </>
-          )}
-
-          {/* ==========================================================
-              3. ADMIN VIEW (KPIs · .ZIP AI Batch · PDV Table · Gallery · .PPTX)
-             ========================================================== */}
-          {activeSession && activeSession.rol === 'ADMIN' && (
-            <>
-              {/* 4 KPI Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    PDVs Activos
-                  </p>
-                  <p className="text-2xl font-extrabold text-slate-900 font-mono mt-1">
-                    {adminPdvs.length}
-                  </p>
-                </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                    Aprobadas
-                  </p>
-                  <p className="text-2xl font-extrabold text-emerald-700 font-mono mt-1">
-                    {adminPhotos.filter((f) => f.estado === 'APROBADA').length}
-                  </p>
-                </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                    Pendientes
-                  </p>
-                  <p className="text-2xl font-extrabold text-amber-700 font-mono mt-1">
-                    {adminPhotos.filter((f) => f.estado === 'PENDIENTE').length}
-                  </p>
-                </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#C8105E]">
-                    Diapositivas .pptx
-                  </p>
-                  <p className="text-2xl font-extrabold text-[#C8105E] font-mono mt-1">
-                    {selectedPhotosForPptx.length > 0 ? estimatedSlidesCount : 0}
-                  </p>
-                </div>
-              </div>
-
-              {/* Monthly PowerPoint Generator Card */}
-              <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-[#C8105E] text-white flex items-center justify-center shrink-0">
-                      <Presentation className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-base font-extrabold text-slate-900">
-                        Presentación Mensual PowerPoint (.pptx)
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Portada blanca + barra 4 colores corporativa · {selectedPhotosForPptx.length}{' '}
-                        foto(s) aprobada(s) en {selectedPdvCodes.size} PDV(s)
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void refreshActiveSession()}
-                    disabled={syncingData}
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncingData ? 'animate-spin' : ''}`} />
-                    <span>Sincronizar</span>
-                  </button>
-                </div>
-
-                {emissionStatus?.emitida && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-xs text-emerald-950">
-                      <strong>Presentación del mes ya emitida:</strong>{' '}
-                      {emissionStatus.nombreArchivo || formatPeriodoLabelEs(emissionStatus.periodo)}
-                    </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={allowReemit}
-                        onChange={(e) => setAllowReemit(e.target.checked)}
-                        className="w-4 h-4 accent-[#C8105E]"
-                      />
-                      <span>Permitir reemitir (excepción)</span>
-                    </label>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                  <div className="md:col-span-7 space-y-1">
-                    <label
-                      htmlFor="costa-sur-cover-title"
-                      className="text-xs font-bold text-slate-700"
-                    >
-                      Título de la portada (.pptx)
-                    </label>
-                    <input
-                      id="costa-sur-cover-title"
-                      type="text"
-                      value={adminCoverTitle}
-                      onChange={(e) => setAdminCoverTitle(e.target.value)}
-                      placeholder="DISTRITO COSTA SUR"
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-[#C8105E]"
-                    />
-                  </div>
-                  <div className="md:col-span-5">
-                    <button
-                      type="button"
-                      disabled={generatingPptx || selectedPhotosForPptx.length === 0}
-                      onClick={() => void handleEmitMonthlyPptx()}
-                      className="w-full min-h-[44px] rounded-xl bg-[#C8105E] hover:opacity-95 disabled:opacity-45 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {generatingPptx ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span className="truncate">{pptxProgressMsg || 'Generando .pptx...'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Download className="w-4 h-4" />
-                          <span>Emitir PowerPoint ({estimatedSlidesCount} diapos)</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* Batch .ZIP / Photos Loader with AI */}
-              <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <Sparkles className="w-5 h-5 text-[#C8105E]" />
-                    <div>
-                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                        Carga en Lote (.ZIP o Fotos) con Clasificación IA
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Detecta automáticamente el PDV, la ranura y la rotación usando Gemini Vision.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={batchAnalyzing}
-                    onClick={() => batchFileInputRef.current?.click()}
-                    className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    {batchAnalyzing ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>{batchProgressText || 'Analizando...'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <FileArchive className="w-4 h-4" />
-                        <span>Cargar .ZIP o Fotos</span>
-                      </>
-                    )}
-                  </button>
-                  <input
-                    ref={batchFileInputRef}
-                    type="file"
-                    multiple
-                    accept=".zip,image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      void handleBatchFilesSelected(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </div>
-
-                {batchItems.length > 0 && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-600">
-                        {batchItems.filter((b) => b.selected).length} de {batchItems.length}{' '}
-                        seleccionadas
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleAutoPickOnePerSlot}
-                          className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
-                        >
-                          Escoger 1 foto por ángulo/ranura
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setBatchItems([])}
-                          className="min-h-[38px] px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                        >
-                          Limpiar lote
-                        </button>
-                        <button
-                          type="button"
-                          disabled={batchUploading}
-                          onClick={() => void handleProcessAndApproveBatch()}
-                          className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {batchUploading ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5" />
-                          )}
-                          <span>Procesar y Aprobar Lote</span>
-                        </button>
+                      <div className="relative flex-1 min-w-[200px] max-w-sm">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={storeSearch}
+                          onChange={(e) => setStoreSearch(e.target.value)}
+                          placeholder="Buscar tienda, ciudad o correo..."
+                          className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 focus:outline-none focus:border-slate-900"
+                        />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {batchItems.map((item) => (
-                        <div
-                          key={item.id}
-                          className={`rounded-2xl border p-3 space-y-2.5 ${
-                            item.status === 'done'
-                              ? 'border-emerald-300 bg-emerald-50/40'
-                              : item.status === 'error'
-                              ? 'border-red-300 bg-red-50/40'
-                              : 'border-slate-200 bg-slate-50/40'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <input
-                              type="checkbox"
-                              checked={item.selected}
-                              disabled={item.status === 'done'}
-                              onChange={(e) =>
-                                setBatchItems((prev) =>
-                                  prev.map((b) =>
-                                    b.id === item.id ? {...b, selected: e.target.checked} : b,
-                                  ),
-                                )
-                              }
-                              className="w-4 h-4 mt-1 accent-[#C8105E] cursor-pointer"
-                            />
-                            <img
-                              src={item.dataUrl}
-                              alt={item.fileName}
-                              style={{transform: `rotate(${item.rotacion_deg}deg)`}}
-                              className="w-16 h-16 rounded-xl object-cover bg-slate-900 shrink-0"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-slate-900 truncate">
-                                {item.fileName}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                {item.source === 'gemini' ? 'IA Gemini' : 'Nombre'} · Confianza{' '}
-                                <strong>{item.confianza}</strong>
-                              </p>
-                              {item.status === 'done' && (
-                                <p className="text-[11px] font-bold text-emerald-700 mt-0.5">
-                                  Subida y aprobada
+                    {/* Stores Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredPdvs.map((pdv) => {
+                        const brand = ALBUM_BRAND_META[pdv.marca];
+                        const pdvPhotos = getStorePhotos(pdv);
+                        const approved = pdvPhotos.filter((p) => p.estado === 'APROBADA').length;
+                        const pending = pdvPhotos.filter((p) => p.estado === 'PENDIENTE').length;
+                        const totalSlots = Math.max(1, config.slots.length);
+
+                        return (
+                          <div
+                            key={pdv.id}
+                            className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                                <span className="font-bold" style={{color: brand.textHex}}>
+                                  {brand.label}
+                                </span>
+                                <span className="font-mono-tabular">
+                                  {pdv.codigoPdv}
+                                  {pdv.hasPin ? ' · PIN' : ''}
+                                </span>
+                              </div>
+
+                              <div>
+                                <h3 className="text-sm font-bold text-slate-900 truncate">
+                                  {pdv.nombrePdv}
+                                </h3>
+                                <p className="text-xs text-slate-500 truncate mt-0.5">
+                                  {pdv.ciudad || 'Sin ciudad'}
+                                  {pdv.assignedEmail ? ` · ${pdv.assignedEmail}` : ' · Sin asignar'}
                                 </p>
-                              )}
-                              {item.errorMsg && (
-                                <p className="text-[11px] font-bold text-red-700 mt-0.5">
-                                  {item.errorMsg}
-                                </p>
-                              )}
+                              </div>
+
+                              <div className="flex items-center justify-between text-xs text-slate-600 font-mono-tabular pt-1">
+                                <span>
+                                  {pdvPhotos.length}/{totalSlots} fotos
+                                </span>
+                                <span>
+                                  {approved} ok · {pending} pend.
+                                </span>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="space-y-1.5">
-                            <select
-                              value={item.codigo_pdv}
-                              disabled={item.status === 'done'}
-                              onChange={(e) =>
-                                setBatchItems((prev) =>
-                                  prev.map((b) =>
-                                    b.id === item.id
-                                      ? {
-                                          ...b,
-                                          codigo_pdv: e.target.value,
-                                          selected: e.target.value !== 'DESCONOCIDO',
-                                        }
-                                      : b,
-                                  ),
-                                )
-                              }
-                              className="w-full min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
-                            >
-                              <option value="DESCONOCIDO">-- Asignar PDV --</option>
-                              {adminPdvs.map((p) => (
-                                <option key={p.codigo_pdv} value={p.codigo_pdv}>
-                                  {p.nombre_pdv} ({p.ciudad})
-                                </option>
-                              ))}
-                            </select>
-
-                            <div className="flex gap-1.5">
-                              <select
-                                value={item.ranura}
-                                disabled={item.status === 'done'}
-                                onChange={(e) =>
-                                  setBatchItems((prev) =>
-                                    prev.map((b) =>
-                                      b.id === item.id ? {...b, ranura: e.target.value} : b,
-                                    ),
-                                  )
-                                }
-                                className="flex-1 min-h-[38px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
-                              >
-                                {COSTA_SUR_ALL_SLOT_NAMES.map((r) => (
-                                  <option key={r} value={r}>
-                                    {r}
-                                  </option>
-                                ))}
-                              </select>
+                            <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
                               <button
                                 type="button"
-                                disabled={item.status === 'done'}
-                                onClick={() =>
-                                  setBatchItems((prev) =>
-                                    prev.map((b) =>
-                                      b.id === item.id
-                                        ? {...b, rotacion_deg: (b.rotacion_deg + 90) % 360}
-                                        : b,
-                                    ),
-                                  )
-                                }
-                                aria-label="Rotar 90 grados"
-                                className="min-w-[38px] min-h-[38px] rounded-xl border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+                                onClick={() => setSelectedPdvId(pdv.id)}
+                                style={{background: uiTheme.activeBg}}
+                                className="flex-1 min-h-[40px] rounded-xl text-white text-xs font-bold cursor-pointer"
                               >
-                                <RotateCw className="w-3.5 h-3.5" />
+                                Abrir álbum
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditPdvModal(pdv)}
+                                aria-label="Editar tienda"
+                                className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-700 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletePdvConfirm(pdv)}
+                                aria-label="Eliminar tienda"
+                                className="min-h-[40px] min-w-[40px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 flex items-center justify-center text-red-700 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
-              </section>
+              </>
+            )}
 
-              {/* PDV Selection Table */}
-              <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    Puntos de Venta incluidos en .pptx
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPdvCodes(new Set(adminPdvs.map((p) => p.codigo_pdv)))}
-                      className="min-h-[36px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
-                    >
-                      Marcar todos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPdvCodes(new Set())}
-                      className="min-h-[36px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 cursor-pointer"
-                    >
-                      Limpiar puntos
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
-                        <th className="py-2.5 pr-2 w-9">Inc.</th>
-                        <th className="py-2.5 px-2">Punto de Venta</th>
-                        <th className="py-2.5 px-2">Marca</th>
-                        <th className="py-2.5 px-2 text-right">Aprob.</th>
-                        <th className="py-2.5 px-2 text-right">Pend.</th>
-                        <th className="py-2.5 pl-2 text-right">N/A</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {adminPdvs.map((pdv) => {
-                        const ofPdv = adminPhotos.filter((f) => f.codigo_pdv === pdv.codigo_pdv);
-                        const aprob = ofPdv.filter((f) => f.estado === 'APROBADA').length;
-                        const pend = ofPdv.filter((f) => f.estado === 'PENDIENTE').length;
-                        const na = ofPdv.filter((f) => f.estado === 'NO_APLICA').length;
-                        const checked = selectedPdvCodes.has(pdv.codigo_pdv);
-
-                        return (
-                          <tr key={pdv.codigo_pdv} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 pr-2">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  setSelectedPdvCodes((prev) => {
-                                    const next = new Set(prev);
-                                    if (e.target.checked) next.add(pdv.codigo_pdv);
-                                    else next.delete(pdv.codigo_pdv);
-                                    return next;
-                                  });
-                                }}
-                                className="w-4 h-4 accent-[#C8105E] cursor-pointer"
-                              />
-                            </td>
-                            <td className="py-2.5 px-2">
-                              <p className="font-bold text-slate-900">{pdv.nombre_pdv}</p>
-                              <p className="text-[11px] text-slate-500">
-                                {pdv.codigo_pdv} · {pdv.ciudad}
-                              </p>
-                            </td>
-                            <td className="py-2.5 px-2 font-bold">
-                              <span
-                                className={
-                                  pdv.marca === 'JUAN_VALDEZ' ? 'text-[#B30838]' : 'text-[#C8105E]'
-                                }
-                              >
-                                {pdv.marca === 'JUAN_VALDEZ' ? 'Juan Valdez' : 'Popsy'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono font-bold text-emerald-700">
-                              {aprob}
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono font-bold text-amber-700">
-                              {pend}
-                            </td>
-                            <td className="py-2.5 pl-2 text-right font-mono text-slate-500">
-                              {na}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              {/* Admin Photo Review Gallery */}
-              <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
+            {/* ADMIN TAB 2: REVIEW & APPROVAL QUEUE */}
+            {adminTab === 'review' && (
+              <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    Galería de Revisión ({filteredAdminGallery.length})
-                  </h3>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={adminFilterPdv}
-                      onChange={(e) => setAdminFilterPdv(e.target.value)}
-                      className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
-                    >
-                      <option value="ALL">Todos los PDVs</option>
-                      {adminPdvs.map((p) => (
-                        <option key={p.codigo_pdv} value={p.codigo_pdv}>
-                          {p.nombre_pdv}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      value={adminFilterStatus}
-                      onChange={(e) => setAdminFilterStatus(e.target.value)}
-                      className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
-                    >
-                      <option value="ALL">Todos los estados</option>
-                      <option value="PENDIENTE">Pendientes</option>
-                      <option value="APROBADA">Aprobadas</option>
-                      <option value="DEVUELTA">Devueltas</option>
-                      <option value="NO_APLICA">No aplica</option>
-                    </select>
+                  <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+                    {(
+                      [
+                        {id: 'ALL', label: `Todas (${photos.length})`},
+                        {id: 'PENDIENTE', label: `Pendientes (${stats.pending})`},
+                        {id: 'APROBADA', label: `Aprobadas (${stats.approved})`},
+                        {id: 'DEVUELTA', label: `Devueltas (${stats.returned})`},
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setReviewStatusFilter(f.id)}
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                          reviewStatusFilter === f.id
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {filteredAdminGallery.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
-                    No hay registros fotográficos con los filtros seleccionados.
+                {filteredReviewPhotos.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                    No hay evidencias en este filtro para {formatAlbumPeriodoEs(periodo)}.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {filteredAdminGallery.map((rec) => {
-                      const thumbUrl = buildDriveImageThumbUrl(rec);
-                      const included = !excludedPhotoIds.has(rec.id_registro);
-                      const busy = statusBusyId === rec.id_registro;
-
+                    {filteredReviewPhotos.map((ph) => {
+                      const brand = ALBUM_BRAND_META[ph.marca];
+                      const busy = reviewBusyId === ph.id;
                       return (
-                        <article
-                          key={rec.id_registro}
-                          className="rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between bg-white"
+                        <div
+                          key={ph.id}
+                          className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between"
                         >
-                          <div>
-                            {rec.estado !== 'NO_APLICA' ? (
-                              <div className="relative aspect-video bg-slate-950">
-                                {thumbUrl ? (
-                                  <img
-                                    src={thumbUrl}
-                                    alt={rec.ranura}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-                                    Vista previa Drive
-                                  </div>
-                                )}
-                                {thumbUrl && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setFullscreenImage({
-                                        url: thumbUrl,
-                                        title: `${rec.nombre_pdv} · ${rec.ranura}`,
-                                        subtitle: rec.codigo_verificacion
-                                          ? `GeoCam: ${rec.codigo_verificacion}`
-                                          : rec.estado,
-                                      })
-                                    }
-                                    aria-label="Ampliar imagen"
-                                    className="absolute top-2 right-2 min-w-[36px] min-h-[36px] rounded-xl bg-black/65 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="h-24 bg-slate-50 flex items-center justify-center text-xs font-bold text-slate-500 border-b border-slate-100">
-                                Marcada como NO APLICA
-                              </div>
+                          {ph.thumbnailDataUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectPhoto(ph);
+                                setReturnNoteDraft(ph.observacionAdmin || '');
+                              }}
+                              className="w-full h-44 bg-slate-950 block cursor-pointer"
+                            >
+                              <img
+                                src={ph.thumbnailDataUrl}
+                                alt={ph.ranura}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <div className="h-24 bg-slate-50 flex items-center justify-center text-xs text-slate-400">
+                              Marcada como No aplica
+                            </div>
+                          )}
+
+                          <div className="p-4 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-bold" style={{color: brand.textHex}}>
+                                {brand.label}
+                              </span>
+                              {renderStatusLabel(ph.estado)}
+                            </div>
+                            <div>
+                              <p className="text-sm font-bold text-slate-900 truncate">
+                                {ph.nombrePdv}
+                              </p>
+                              <p className="text-xs text-slate-600 truncate">{ph.ranura}</p>
+                              <p className="text-[11px] text-slate-400 font-mono-tabular mt-0.5">
+                                {ph.authorName} · {new Date(ph.fechaSubidaIso).toLocaleDateString('es-CO')}
+                              </p>
+                            </div>
+
+                            {ph.observacionAdmin && (
+                              <p className="text-xs text-red-700 bg-red-50 rounded-lg px-2.5 py-1.5">
+                                {ph.observacionAdmin}
+                              </p>
                             )}
 
-                            <div className="p-3.5 space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-extrabold text-[#C8105E] truncate">
-                                  {rec.nombre_pdv}
-                                </span>
-                                <span
-                                  className={`text-[11px] font-extrabold shrink-0 ${
-                                    rec.estado === 'APROBADA'
-                                      ? 'text-emerald-700'
-                                      : rec.estado === 'DEVUELTA'
-                                      ? 'text-red-700'
-                                      : rec.estado === 'NO_APLICA'
-                                      ? 'text-slate-500'
-                                      : 'text-amber-700'
-                                  }`}
-                                >
-                                  {rec.estado}
-                                </span>
-                              </div>
-                              <p className="text-xs font-bold text-slate-900">{rec.ranura}</p>
-                              {rec.codigo_verificacion && (
-                                <p className="text-[11px] font-mono text-slate-500">
-                                  GeoCam: {rec.codigo_verificacion}
-                                </p>
-                              )}
-                              {rec.observacion && (
-                                <p className="text-[11px] text-red-700 bg-red-50 rounded-lg px-2 py-1">
-                                  Obs: {rec.observacion}
-                                </p>
-                              )}
-                              {rec.estado === 'APROBADA' && (
-                                <label className="inline-flex items-center gap-2 pt-1 text-xs font-semibold text-slate-700 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={included}
-                                    onChange={(e) => {
-                                      setExcludedPhotoIds((prev) => {
-                                        const next = new Set(prev);
-                                        if (e.target.checked) next.delete(rec.id_registro);
-                                        else next.add(rec.id_registro);
-                                        return next;
-                                      });
-                                    }}
-                                    className="w-4 h-4 accent-[#C8105E]"
-                                  />
-                                  <span>Incluir en .pptx</span>
-                                </label>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="px-3.5 pb-3.5 flex items-center gap-1.5">
-                            {rec.estado !== 'NO_APLICA' && rec.estado !== 'APROBADA' && (
+                            <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
                               <button
                                 type="button"
-                                disabled={busy}
-                                onClick={() => void handleUpdatePhotoStatus(rec, 'APROBADA', '')}
-                                className="flex-1 min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                disabled={busy || ph.estado === 'APROBADA'}
+                                onClick={() => handleReviewPhoto(ph, 'APROBADA', '')}
+                                className="flex-1 min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                               >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Aprobar</span>
+                                Aprobar
                               </button>
-                            )}
-                            {rec.estado !== 'NO_APLICA' && (
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => {
-                                  setReturnTarget(rec);
-                                  setReturnReason(rec.observacion || '');
+                                  setInspectPhoto(ph);
+                                  setReturnNoteDraft(ph.observacionAdmin || '');
                                 }}
-                                className="flex-1 min-h-[38px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                className="flex-1 min-h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
                               >
-                                <XCircle className="w-3.5 h-3.5" />
-                                <span>Devolver</span>
+                                Revisar / Devolver
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setDeleteTarget(rec)}
-                              aria-label="Eliminar registro"
-                              className="min-w-[38px] min-h-[38px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            </div>
                           </div>
-                        </article>
+                        </div>
                       );
                     })}
                   </div>
                 )}
-              </section>
-            </>
-          )}
-        </div>
+              </div>
+            )}
+
+            {/* ADMIN TAB 3: CLOSING PPTX, ZIP & GOOGLE DRIVE BACKUP */}
+            {adminTab === 'export' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Presentación de Cierre y Respaldo en Drive
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Genera el PowerPoint oficial del mes con todas las tiendas y respalda fotos y
+                      presentación directamente en tu Google Drive.
+                    </p>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Título de la portada
+                      </label>
+                      <input
+                        type="text"
+                        value={coverTitleDraft}
+                        onChange={(e) => setCoverTitleDraft(e.target.value)}
+                        className="w-full h-11 rounded-xl border border-slate-200 px-3.5 text-sm focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onlyApprovedExport}
+                        onChange={(e) => setOnlyApprovedExport(e.target.checked)}
+                        className="w-4 h-4 accent-teal-700"
+                      />
+                      <span>Incluir solo fotos aprobadas ({stats.approved})</span>
+                    </label>
+                  </div>
+
+                  <div className="space-y-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={exportBusy}
+                      onClick={() => handleDownloadPptx(true)}
+                      style={{background: uiTheme.activeBg}}
+                      className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      <CloudUpload className="w-4 h-4" />
+                      <span>Emitir PowerPoint y guardar en Google Drive</span>
+                    </button>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => handleDownloadPptx(false)}
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Presentation className="w-4 h-4" />
+                        <span>Solo descargar .PPTX</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={handleDownloadPhotosZip}
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        <FileArchive className="w-4 h-4" />
+                        <span>Descargar fotos (.ZIP)</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={requestDriveBackupAllPeriodPhotos}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                    >
+                      <CloudUpload className="w-4 h-4" />
+                      <span>
+                        Respaldar fotos pendientes en Drive ({stats.backedUp}/{stats.total} en
+                        Drive)
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Emission Audit History */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Historial de Cierres Emitidos ({emissions.length})
+                  </h2>
+                  {emissions.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Cuando emitas una presentación mensual a Google Drive aparecerá aquí con su
+                      enlace directo.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {emissions.map((em) => (
+                        <div
+                          key={em.id}
+                          className="py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {formatAlbumPeriodoEs(em.periodo)} · {em.totalDiapositivas} slides
+                            </p>
+                            <p className="text-xs text-slate-500 truncate">
+                              {em.nombreArchivo} · {em.emitidaPorNombre}
+                            </p>
+                          </div>
+                          {em.driveUrl && (
+                            <a
+                              href={em.driveUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Drive</span>
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ADMIN TAB 4: EDITABLE PHOTO SLOTS */}
+            {adminTab === 'slots' && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Ranuras de Fotos Editables ({slotsDraft.length}/20)
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Personaliza qué fotos debe tomar cada tienda cada mes. Los cambios se aplican
+                      al instante para todo tu equipo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingSlots}
+                    onClick={handleSaveSlotsConfig}
+                    style={{background: uiTheme.activeBg}}
+                    className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingSlots ? 'Guardando...' : 'Guardar ranuras'}
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {slotsDraft.map((slot, idx) => (
+                    <div
+                      key={slot.id}
+                      className="py-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex-1 min-w-[200px] space-y-1.5">
+                        <input
+                          type="text"
+                          value={slot.ranura}
+                          onChange={(e) =>
+                            setSlotsDraft((prev) =>
+                              prev.map((s, i) =>
+                                i === idx
+                                  ? {...s, ranura: e.target.value, shortLabel: e.target.value}
+                                  : s,
+                              ),
+                            )
+                          }
+                          className="w-full h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-900 focus:outline-none focus:border-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={slot.hint}
+                          onChange={(e) =>
+                            setSlotsDraft((prev) =>
+                              prev.map((s, i) => (i === idx ? {...s, hint: e.target.value} : s)),
+                            )
+                          }
+                          placeholder="Indicación breve para el líder de punto..."
+                          className="w-full h-8 rounded-lg border border-slate-200 px-3 text-xs text-slate-600 focus:outline-none focus:border-slate-900"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={slot.required}
+                            onChange={(e) =>
+                              setSlotsDraft((prev) =>
+                                prev.map((s, i) =>
+                                  i === idx ? {...s, required: e.target.checked} : s,
+                                ),
+                              )
+                            }
+                            className="w-4 h-4 accent-teal-700"
+                          />
+                          <span>Obligatoria</span>
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => handleMoveSlot(idx, -1)}
+                          disabled={idx === 0}
+                          aria-label="Subir ranura"
+                          className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveSlot(idx, 1)}
+                          disabled={idx === slotsDraft.length - 1}
+                          aria-label="Bajar ranura"
+                          className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={slotsDraft.length <= 1}
+                          onClick={() =>
+                            setSlotsDraft((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Quitar ranura"
+                          className="w-8 h-8 rounded-lg border border-red-200 bg-red-50 flex items-center justify-center text-red-700 disabled:opacity-30 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add new slot */}
+                <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Nueva ranura
+                    </label>
+                    <input
+                      type="text"
+                      value={newSlotName}
+                      onChange={(e) => setNewSlotName(e.target.value)}
+                      placeholder="Ej. Vitrina principal iluminada"
+                      className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Indicación
+                    </label>
+                    <input
+                      type="text"
+                      value={newSlotHint}
+                      onChange={(e) => setNewSlotHint(e.target.value)}
+                      placeholder="Descripción opcional..."
+                      className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newSlotRequired}
+                        onChange={(e) => setNewSlotRequired(e.target.checked)}
+                        className="w-4 h-4 accent-teal-700"
+                      />
+                      <span>Oblig.</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleAddCustomSlot}
+                      className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      + Agregar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* ==========================================================
-          MODAL: REVISIÓN PREVIA ANTES DE SUBIR (Líder)
-         ========================================================== */}
-      {reviewDraft && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="w-full max-w-lg max-h-[92dvh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+      {/* ===================================================================== */}
+      {/* MODAL: CREATE / EDIT STORE (PDV)                                      */}
+      {/* ===================================================================== */}
+      {pdvModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">
+                {editingPdv ? 'Editar Punto de Venta' : 'Nuevo Punto de Venta'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPdvModalOpen(false)}
+                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">Revisión Previa</h3>
-                <p className="text-xs text-slate-500">
-                  {reviewDraft.origenApp === 'GEOCAM'
-                    ? 'Evidencia verificada desde cámara GeoCam'
-                    : 'Archivo cargado desde el dispositivo'}
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Marca</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['POPSY', 'JUAN_VALDEZ', 'COOKIE_JAAR'] as AlbumMarca[]).map((m) => {
+                    const meta = ALBUM_BRAND_META[m];
+                    const active = pdvFormMarca === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setPdvFormMarca(m)}
+                        style={
+                          active
+                            ? {backgroundColor: meta.colorHex, borderColor: meta.colorHex}
+                            : undefined
+                        }
+                        className={`min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer ${
+                          active
+                            ? 'text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Código</label>
+                  <input
+                    type="text"
+                    value={pdvFormCode}
+                    onChange={(e) => setPdvFormCode(e.target.value.toUpperCase())}
+                    placeholder="PY-01"
+                    className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-mono-tabular focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nombre de la tienda *
+                  </label>
+                  <input
+                    type="text"
+                    value={pdvFormName}
+                    onChange={(e) => setPdvFormName(e.target.value)}
+                    placeholder="Ej. Popsy Alamedas del Sinú"
+                    className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Ciudad</label>
+                  <input
+                    type="text"
+                    value={pdvFormCity}
+                    onChange={(e) => setPdvFormCity(e.target.value)}
+                    placeholder="Ej. Montería"
+                    className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Dirección de referencia
+                  </label>
+                  <input
+                    type="text"
+                    value={pdvFormAddress}
+                    onChange={(e) => setPdvFormAddress(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Assign Store Leader by Team Member or Email */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <label className="block text-xs font-bold text-slate-800">
+                  Líder asignado (correo Google)
+                </label>
+                {members.length > 0 && (
+                  <select
+                    value={
+                      members.some(
+                        (m) => (m.email || '').toLowerCase() === pdvFormEmail.toLowerCase(),
+                      )
+                        ? pdvFormEmail.toLowerCase()
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) setPdvFormEmail(e.target.value);
+                    }}
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                  >
+                    <option value="">Elegir de los integrantes del equipo...</option>
+                    {members.map((m) => (
+                      <option key={m.uid} value={(m.email || '').toLowerCase()}>
+                        {m.displayName} {m.email ? `(${m.email})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    value={pdvFormEmail}
+                    onChange={(e) => setPdvFormEmail(e.target.value)}
+                    placeholder="correo.lider@gmail.com"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Quien ingrese con este correo solo verá esta tienda asignada.
                 </p>
+              </div>
+
+              {/* Optional PIN */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    PIN opcional (4-6 dígitos)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={pdvFormPin}
+                    onChange={(e) => {
+                      setPdvFormPin(e.target.value);
+                      setPdvFormClearPin(false);
+                    }}
+                    placeholder={editingPdv?.hasPin ? 'Dejar vacío para conservar PIN' : 'Sin clave'}
+                    className="w-full h-10 rounded-xl border border-slate-200 px-3 text-sm font-mono-tabular focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div className="space-y-1.5 pt-4">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdvFormParque}
+                      onChange={(e) => setPdvFormParque(e.target.checked)}
+                      className="w-4 h-4 accent-teal-700"
+                    />
+                    <span>Tiene parque infantil</span>
+                  </label>
+                  {editingPdv?.hasPin && (
+                    <label className="flex items-center gap-2 text-xs font-semibold text-red-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pdvFormClearPin}
+                        onChange={(e) => {
+                          setPdvFormClearPin(e.target.checked);
+                          if (e.target.checked) setPdvFormPin('');
+                        }}
+                        className="w-4 h-4 accent-red-600"
+                      />
+                      <span>Quitar PIN (acceso directo)</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPdvModalOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={savingPdv || !pdvFormName.trim()}
+                onClick={handleSavePdvForm}
+                style={{background: uiTheme.activeBg}}
+                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {savingPdv ? 'Guardando...' : 'Guardar tienda'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: EXCEL IMPORT PREVIEW                                           */}
+      {/* ===================================================================== */}
+      {excelPreviewRows && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Vista previa de importación ({excelPreviewRows.length} tiendas)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Verifica marcas, códigos y correos antes de guardarlas en tu equipo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExcelPreviewRows(null)}
+                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 px-2">Marca</th>
+                    <th className="py-2 px-2">Código</th>
+                    <th className="py-2 px-2">Nombre PDV</th>
+                    <th className="py-2 px-2">Ciudad</th>
+                    <th className="py-2 px-2">Correo Líder</th>
+                    <th className="py-2 px-2">PIN</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {excelPreviewRows.map((r, idx) => (
+                    <tr key={`${r.codigoPdv}_${idx}`}>
+                      <td
+                        className="py-2 px-2 font-bold whitespace-nowrap"
+                        style={{color: ALBUM_BRAND_META[r.marca].textHex}}
+                      >
+                        {ALBUM_BRAND_META[r.marca].label}
+                      </td>
+                      <td className="py-2 px-2 font-mono-tabular">{r.codigoPdv}</td>
+                      <td className="py-2 px-2 font-semibold text-slate-900">{r.nombrePdv}</td>
+                      <td className="py-2 px-2 text-slate-600">{r.ciudad || '--'}</td>
+                      <td className="py-2 px-2 font-mono-tabular text-slate-600">
+                        {r.assignedEmail || 'Sin asignar'}
+                      </td>
+                      <td className="py-2 px-2 text-slate-600">
+                        {r.rawPin ? 'Con PIN' : 'Libre'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-5 py-4 border-t border-slate-100 flex gap-2 justify-end">
+              <button
+                type="button"
+                disabled={importingExcel}
+                onClick={() => setExcelPreviewRows(null)}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={importingExcel}
+                onClick={handleConfirmExcelImport}
+                style={{background: uiTheme.activeBg}}
+                className="min-h-[42px] px-5 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {importingExcel
+                  ? 'Importando...'
+                  : `Importar ${excelPreviewRows.length} tiendas`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: REVIEW PHOTO BEFORE SAVING (ROTATE / BRIGHTNESS / NOTE)        */}
+      {/* ===================================================================== */}
+      {reviewDraft && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-500 truncate">
+                  {reviewDraft.pdv.nombrePdv}
+                </p>
+                <h3 className="text-base font-extrabold text-slate-900 truncate">
+                  {reviewDraft.ranura}
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setReviewDraft(null)}
-                aria-label="Cerrar revisión"
-                className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-              {/* Live Rotated / Brightened Preview */}
-              <div className="rounded-2xl overflow-hidden bg-slate-950 aspect-video flex items-center justify-center border border-slate-200">
-                <img
-                  src={reviewDraft.sourceDataUrl}
-                  alt="Vista previa"
-                  style={{
-                    transform: `rotate(${reviewDraft.rotationDeg}deg)`,
-                    filter: reviewDraft.boostBrightness
-                      ? 'brightness(1.22) contrast(1.08) saturate(1.06)'
-                      : 'none',
-                  }}
-                  className="max-w-full max-h-full object-contain transition-transform duration-200"
-                />
-              </div>
-
-              {/* Rotate + Night Brightness */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setReviewDraft((prev) =>
-                      prev ? {...prev, rotationDeg: (prev.rotationDeg + 90) % 360} : prev,
-                    )
-                  }
-                  className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCw className="w-4 h-4 text-[#C8105E]" />
-                  <span>Rotar 90° ({reviewDraft.rotationDeg}°)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setReviewDraft((prev) =>
-                      prev ? {...prev, boostBrightness: !prev.boostBrightness} : prev,
-                    )
-                  }
-                  className={`min-h-[44px] rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    reviewDraft.boostBrightness
-                      ? 'border-amber-400 bg-amber-50 text-amber-950'
-                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
-                  }`}
-                >
-                  <SunMedium className="w-4 h-4 text-amber-600" />
-                  <span>Brillo nocturno {reviewDraft.boostBrightness ? 'ON' : 'OFF'}</span>
-                </button>
-              </div>
-
-              {/* Brand & Slot Selector */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Marca</label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReviewDraft((prev) => (prev ? {...prev, marca: 'POPSY'} : prev))
-                      }
-                      className={`min-h-[42px] rounded-xl text-xs font-extrabold border cursor-pointer ${
-                        reviewDraft.marca === 'POPSY'
-                          ? 'bg-[#C8105E] border-[#C8105E] text-white'
-                          : 'bg-white border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      Popsy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReviewDraft((prev) => (prev ? {...prev, marca: 'JUAN_VALDEZ'} : prev))
-                      }
-                      className={`min-h-[42px] rounded-xl text-xs font-extrabold border cursor-pointer ${
-                        reviewDraft.marca === 'JUAN_VALDEZ'
-                          ? 'bg-[#B30838] border-[#B30838] text-white'
-                          : 'bg-white border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      Juan Valdez
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Ranura del álbum</label>
-                  <select
-                    value={reviewDraft.ranura}
-                    onChange={(e) =>
-                      setReviewDraft((prev) => (prev ? {...prev, ranura: e.target.value} : prev))
-                    }
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900"
-                  >
-                    {COSTA_SUR_ALL_SLOT_NAMES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* GeoCam Verified Metadata Summary */}
-              {(reviewDraft.codigoVerificacion || reviewDraft.gps) && (
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
-                  <p className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Telemetría GeoCam vinculada</span>
-                  </p>
-                  {reviewDraft.codigoVerificacion && (
-                    <p className="font-mono">Código: {reviewDraft.codigoVerificacion}</p>
-                  )}
-                  {reviewDraft.gps && (
-                    <p className="font-mono">
-                      GPS: {reviewDraft.gps}
-                      {reviewDraft.precisionGpsM ? ` (±${reviewDraft.precisionGpsM}m)` : ''}
-                    </p>
-                  )}
-                  {reviewDraft.plusCode && <p className="font-mono">Plus Code: {reviewDraft.plusCode}</p>}
-                </div>
-              )}
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={uploadingPhoto}
-                onClick={() => {
-                  const slot = reviewDraft.ranura;
-                  setReviewDraft(null);
-                  handleStartGeoCamSlotCapture(slot);
+            <div className="rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center max-h-72">
+              <img
+                src={reviewDraft.sourceDataUrl}
+                alt="Vista previa"
+                referrerPolicy="no-referrer"
+                style={{
+                  transform: `rotate(${reviewDraft.rotationDeg}deg)`,
+                  filter: reviewDraft.boostBrightness
+                    ? 'brightness(1.16) contrast(1.06)'
+                    : undefined,
                 }}
-                className="min-h-[46px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                className="max-h-72 object-contain transition-transform"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setReviewDraft((prev) =>
+                    prev ? {...prev, rotationDeg: (prev.rotationDeg + 90) % 360} : null,
+                  )
+                }
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
               >
-                Retomar
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Girar 90°</span>
               </button>
               <button
                 type="button"
-                disabled={uploadingPhoto}
-                onClick={() => void handleConfirmReviewUpload()}
-                className="flex-1 min-h-[46px] rounded-xl bg-[#C8105E] hover:opacity-95 disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() =>
+                  setReviewDraft((prev) =>
+                    prev ? {...prev, boostBrightness: !prev.boostBrightness} : null,
+                  )
+                }
+                className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  reviewDraft.boostBrightness
+                    ? 'border-amber-400 bg-amber-50 text-amber-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                {uploadingPhoto ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Subiendo evidencia...</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    <span>Confirmar y Subir</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL: ELEGIR FOTO DESDE GALERÍA GEOCAM
-         ========================================================== */}
-      {galleryPickerSlot && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="w-full max-w-xl max-h-[88dvh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Elegir de Galería GeoCam
-                </h3>
-                <p className="text-xs text-slate-500">Ranura: {galleryPickerSlot}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGalleryPickerSlot(null)}
-                aria-label="Cerrar selector"
-                className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
+                <SunMedium className="w-3.5 h-3.5" />
+                <span>{reviewDraft.boostBrightness ? 'Brillo noche ON' : 'Aclarar noche'}</span>
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto">
-              {photoCapturesOnly.length === 0 ? (
-                <div className="py-10 text-center space-y-3">
-                  <p className="text-xs text-slate-500">
-                    Todavía no tienes fotos guardadas en GeoCam.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = galleryPickerSlot;
-                      setGalleryPickerSlot(null);
-                      handleStartGeoCamSlotCapture(target);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#C8105E] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>Tomar foto ahora con GeoCam</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {photoCapturesOnly.slice(0, 36).map((cap) => (
-                    <button
-                      key={cap.id}
-                      type="button"
-                      onClick={() => void handlePickGeoCamCapture(cap)}
-                      className="group rounded-2xl overflow-hidden border border-slate-200 hover:border-[#C8105E] bg-slate-950 text-left cursor-pointer"
-                    >
-                      <div className="aspect-4/3 overflow-hidden bg-slate-900">
-                        {cap.thumbnailDataUrl ? (
-                          <img
-                            src={cap.thumbnailDataUrl}
-                            alt={cap.fileName}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-400">
-                            <ImageIcon className="w-5 h-5" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-2 bg-white">
-                        <p className="text-[10px] font-mono font-bold text-slate-800 truncate">
-                          {cap.photoCode}
-                        </p>
-                        <p className="text-[10px] text-slate-500 truncate">
-                          {cap.address || cap.projectName}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL: MI DOCUMENTO (NUEVO USUARIO) & SERVIDOR APPS SCRIPT
-         ========================================================== */}
-      {configModalOpen && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-lg max-h-[92dvh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Documento y Conexión del Álbum
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Costa Sur ya viene preconfigurado. Si eres usuario nuevo, crea tu propio documento.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfigModalOpen(false)}
-                aria-label="Cerrar configuración"
-                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* 2-Tab Switcher */}
-            <div className="px-5 pt-3 shrink-0">
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setConfigTab('create')}
-                  className={`min-h-[40px] rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                    configTab === 'create'
-                      ? 'bg-[#00897B] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Crear mi documento
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfigTab('server')}
-                  className={`min-h-[40px] rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                    configTab === 'server'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Servidor / URL
-                </button>
-              </div>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4">
-              {configTab === 'create' ? (
-                <>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    GeoCam creará automáticamente en tu <strong>Google Drive</strong> la carpeta raíz
-                    (<span className="font-mono">Fotos</span> y{' '}
-                    <span className="font-mono">Presentaciones</span>) y tu propia hoja de cálculo de{' '}
-                    <strong>Google Sheets</strong> con las 4 pestañas exactas (
-                    <span className="font-mono">Config, PDVs, Fotos, Emisiones</span>) y el ID de tu
-                    carpeta ya diligenciado.
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">
-                        Nombre de tu Distrito / Empresa *
-                      </label>
-                      <input
-                        type="text"
-                        value={newDocForm.districtName}
-                        onChange={(e) =>
-                          setNewDocForm((p) => ({...p, districtName: e.target.value}))
-                        }
-                        placeholder="Ej. Distrito Caribe"
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00897B]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">
-                        Tu PIN Maestro de Admin *
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={newDocForm.adminPin}
-                        onChange={(e) => setNewDocForm((p) => ({...p, adminPin: e.target.value}))}
-                        placeholder="Ej. 2580"
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#00897B]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Ciudad principal</label>
-                      <input
-                        type="text"
-                        value={newDocForm.cityName}
-                        onChange={(e) => setNewDocForm((p) => ({...p, cityName: e.target.value}))}
-                        placeholder="Ej. Barranquilla"
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00897B]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">
-                        Primer Punto de Venta (PDV)
-                      </label>
-                      <input
-                        type="text"
-                        value={newDocForm.firstPdvName}
-                        onChange={(e) =>
-                          setNewDocForm((p) => ({...p, firstPdvName: e.target.value}))
-                        }
-                        placeholder="Ej. Popsy Buenavista"
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#00897B]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Marca inicial</label>
-                      <select
-                        value={newDocForm.firstPdvBrand}
-                        onChange={(e) =>
-                          setNewDocForm((p) => ({
-                            ...p,
-                            firstPdvBrand: e.target.value as 'POPSY' | 'JUAN_VALDEZ',
-                          }))
-                        }
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900"
-                      >
-                        <option value="POPSY">Popsy</option>
-                        <option value="JUAN_VALDEZ">Juan Valdez</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">PIN del primer PDV</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={newDocForm.firstPdvPin}
-                        onChange={(e) =>
-                          setNewDocForm((p) => ({...p, firstPdvPin: e.target.value}))
-                        }
-                        placeholder="Ej. 1001"
-                        className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#00897B]"
-                      />
-                    </div>
-                  </div>
-
-                  {provisionError && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-800">
-                      {provisionError}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={provisioningDrive}
-                      onClick={() => {
-                        if (!newDocForm.districtName.trim() || !newDocForm.adminPin.trim()) {
-                          setProvisionError(
-                            'Escribe el nombre de tu distrito/empresa y tu PIN maestro de administrador.',
-                          );
-                          return;
-                        }
-                        setProvisionError('');
-                        setConfirmDriveCreateOpen(true);
-                      }}
-                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#00897B] hover:opacity-95 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>Crear documento en mi Google Drive</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadOfflineAlbumTemplateXlsx(newDocForm);
-                        onNotify('Plantilla Excel (.xlsx) con las 4 hojas descargada.');
-                      }}
-                      className="min-h-[46px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>Descargar .xlsx</span>
-                    </button>
-                  </div>
-
-                  {/* Provisioned Result + 1-Click Copy Codigo.gs */}
-                  {provisionedDoc && (
-                    <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-extrabold text-emerald-950">
-                            Tu documento propio está listo en Drive
-                          </p>
-                          <p className="text-[11px] text-emerald-800 mt-0.5">
-                            {provisionedDoc.sheetName} · Carpeta ID preconfigurada en Config
-                          </p>
-                        </div>
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={provisionedDoc.sheetUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Abrir mi Google Sheet</span>
-                        </a>
-                        <button
-                          type="button"
-                          disabled={copyingScript}
-                          onClick={() => void handleCopyAppsScriptCode()}
-                          className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copyingScript ? 'Copiando...' : 'Copiar Codigo.gs'}</span>
-                        </button>
-                      </div>
-
-                      <ol className="text-[11px] text-emerald-950 space-y-1 list-decimal pl-4">
-                        <li>
-                          Abre tu Google Sheet → <strong>Extensiones → Apps Script</strong> y pega{' '}
-                          <strong>Codigo.gs</strong>.
-                        </li>
-                        <li>
-                          Pulsa <strong>Implementar → Nueva implementación → Aplicación web</strong>{' '}
-                          (acceso: <strong>Cualquier persona</strong>).
-                        </li>
-                        <li>
-                          Pega tu nueva URL <span className="font-mono">/exec</span> en la pestaña{' '}
-                          <button
-                            type="button"
-                            onClick={() => setConfigTab('server')}
-                            className="underline font-bold cursor-pointer"
-                          >
-                            Servidor / URL
-                          </button>
-                          .
-                        </li>
-                      </ol>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs">
-                      <p className="font-extrabold text-slate-900">
-                        {isOfficialCostaSur
-                          ? 'Conectado a Distrito Costa Sur (Oficial)'
-                          : isConnectedMode
-                          ? 'Conectado a documento personalizado'
-                          : 'Trabajando en Modo Local'}
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {isOfficialCostaSur
-                          ? 'URL preconfigurada lista para usar sin configuraciones.'
-                          : 'Puedes volver al servidor oficial Costa Sur cuando quieras.'}
-                      </p>
-                    </div>
-                    {!isOfficialCostaSur && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const def = resetToDefaultCostaSurUrl();
-                          setScriptUrl(def);
-                          setUrlDraft(def);
-                          setConnectionError('');
-                          setConnectionInfo('Restaurado a Distrito Costa Sur Oficial.');
-                          void refreshPdvCatalog(def);
-                          onNotify('Reconectado a Costa Sur Oficial.');
-                        }}
-                        className="min-h-[38px] px-3 rounded-xl bg-[#C8105E] text-white text-xs font-bold cursor-pointer"
-                      >
-                        Usar Costa Sur Oficial
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="costa-sur-script-url"
-                      className="text-xs font-bold text-slate-700"
-                    >
-                      URL de Aplicación Web Apps Script (/exec)
-                    </label>
-                    <input
-                      id="costa-sur-script-url"
-                      type="url"
-                      value={urlDraft}
-                      onChange={(e) => setUrlDraft(e.target.value)}
-                      placeholder="https://script.google.com/macros/s/.../exec"
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-[#C8105E]"
-                    />
-                  </div>
-
-                  {connectionError && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-800">
-                      {connectionError}
-                    </div>
-                  )}
-                  {connectionInfo && (
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-900">
-                      {connectionInfo}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUrlDraft('');
-                        setCostaSurScriptUrl('');
-                        setScriptUrl('');
-                        setPdvCatalog(DEFAULT_LOCAL_PDVS);
-                        setConnectionError('');
-                        setConnectionInfo('Modo Local activado.');
-                      }}
-                      className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      Modo Local
-                    </button>
-                    <button
-                      type="button"
-                      disabled={testingUrl}
-                      onClick={() => void handleTestAndSaveConnection()}
-                      className="flex-1 min-h-[44px] rounded-xl bg-[#C8105E] hover:opacity-95 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {testingUrl ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Probando conexión...</span>
-                        </>
-                      ) : (
-                        <span>Probar y Guardar URL</span>
-                      )}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL CENTRADO: CONFIRMACIÓN EXPLÍCITA CREACIÓN EN GOOGLE DRIVE
-         ========================================================== */}
-      {confirmDriveCreateOpen && (
-        <div className="fixed inset-0 z-60 safe-area-shell bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <FileSpreadsheet className="w-6 h-6" />
-            </div>
-            <div className="text-center space-y-1.5">
-              <h3 className="text-base font-extrabold text-slate-900">
-                ¿Crear estructura en tu Google Drive?
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Se crearán en tu cuenta de Google Drive la carpeta{' '}
-                <strong>GeoCam - Álbum Fotográfico ({newDocForm.districtName.trim()})</strong>,
-                las subcarpetas <strong>Fotos</strong> y <strong>Presentaciones</strong>, y la hoja
-                de Google Sheets con las pestañas <strong>Config, PDVs, Fotos y Emisiones</strong>.
-              </p>
-            </div>
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={provisioningDrive}
-                onClick={() => setConfirmDriveCreateOpen(false)}
-                className="flex-1 min-h-[46px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={provisioningDrive}
-                onClick={() => void handleExecuteCreateDriveStructure()}
-                className="flex-1 min-h-[46px] rounded-xl bg-[#00897B] hover:opacity-95 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {provisioningDrive ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Creando...</span>
-                  </>
-                ) : (
-                  <span>Sí, crear en Drive</span>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL: GUÍA OFICIAL DE FOTOS (5 Reglas)
-         ========================================================== */}
-      {guideModalOpen && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md max-h-[88dvh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-slate-900">
-                Guía Oficial de Fotografías
-              </h3>
-              <button
-                type="button"
-                onClick={() => setGuideModalOpen(false)}
-                aria-label="Cerrar guía"
-                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto space-y-3">
-              {PHOTO_RULES.map((rule) => (
-                <div
-                  key={rule.num}
-                  className="flex gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-100"
-                >
-                  <span className="font-mono text-xs font-extrabold text-[#C8105E] shrink-0 pt-0.5">
-                    {rule.num}
-                  </span>
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-900">{rule.title}</p>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{rule.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="p-4 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setGuideModalOpen(false)}
-                className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-xs font-extrabold cursor-pointer"
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL: DEVOLVER FOTO CON OBSERVACIÓN (Admin — no window.prompt)
-         ========================================================== */}
-      {returnTarget && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 p-5 space-y-4">
             <div>
-              <h3 className="text-base font-extrabold text-slate-900">Devolver fotografía</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {returnTarget.nombre_pdv} · {returnTarget.ranura}
-              </p>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Nota o comentario (opcional)
+              </label>
+              <input
+                type="text"
+                value={reviewDraft.observacion}
+                onChange={(e) =>
+                  setReviewDraft((prev) =>
+                    prev ? {...prev, observacion: e.target.value} : null,
+                  )
+                }
+                placeholder="Ej. Aviso recién limpiado e iluminado..."
+                className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+              />
             </div>
-            <textarea
-              rows={3}
-              value={returnReason}
-              onChange={(e) => setReturnReason(e.target.value)}
-              placeholder="Ej: Aviso borroso o foto tomada en vertical, favor retomar en horario nocturno."
-              className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-900 focus:outline-none focus:border-[#C8105E]"
-            />
+
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setReturnTarget(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                disabled={savingPhoto}
+                onClick={() => setReviewDraft(null)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={statusBusyId === returnTarget.id_registro}
-                onClick={() =>
-                  void handleUpdatePhotoStatus(
-                    returnTarget,
-                    'DEVUELTA',
-                    returnReason.trim() || 'Requiere retoma según guía fotográfica.',
-                  )
-                }
-                className="flex-1 min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                disabled={savingPhoto}
+                onClick={handleSaveDraftPhoto}
+                style={{background: uiTheme.activeBg}}
+                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
               >
-                Confirmar devolución
+                {savingPhoto ? 'Guardando...' : 'Guardar evidencia'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ==========================================================
-          MODAL CENTRADO: CONFIRMAR ELIMINACIÓN (Nunca en esquina)
-         ========================================================== */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 safe-area-shell bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <Trash2 className="w-6 h-6" />
+      {/* ===================================================================== */}
+      {/* MODAL: INSPECT PHOTO + ADMIN APPROVE / RETURN                         */}
+      {/* ===================================================================== */}
+      {inspectPhoto && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92dvh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-500">
+                  {inspectPhoto.nombrePdv} · {inspectPhoto.ranura}
+                </p>
+                <div className="flex items-center gap-2 mt-1">
+                  {renderStatusLabel(inspectPhoto.estado)}
+                  {inspectPhoto.codigoVerificacion && (
+                    <span className="text-xs font-mono-tabular text-slate-500">
+                      · {inspectPhoto.codigoVerificacion}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectPhoto(null)}
+                className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-extrabold text-slate-900">
-                ¿Eliminar este registro?
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Se eliminará <strong>{deleteTarget.ranura}</strong> ({deleteTarget.nombre_pdv}) del
-                álbum mensual. Esta acción no se puede deshacer.
+
+            {inspectPhoto.thumbnailDataUrl && (
+              <div className="rounded-xl overflow-hidden bg-slate-950">
+                <img
+                  src={inspectPhoto.thumbnailDataUrl}
+                  alt={inspectPhoto.ranura}
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-[52dvh] object-contain"
+                />
+              </div>
+            )}
+
+            <div className="text-xs text-slate-600 space-y-1">
+              <p>
+                <strong>Subida por:</strong> {inspectPhoto.authorName} ·{' '}
+                {new Date(inspectPhoto.fechaSubidaIso).toLocaleString('es-CO')}
               </p>
-            </div>
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={() => setDeleteTarget(null)}
-                className="flex-1 min-h-[46px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={() => void handleExecuteDelete()}
-                className="flex-1 min-h-[46px] rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
-              >
-                {deleteBusy ? 'Eliminando...' : 'Sí, eliminar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================================
-          MODAL: VISTA AMPLIADA DE IMAGEN
-         ========================================================== */}
-      {fullscreenImage && (
-        <div
-          className="fixed inset-0 z-50 safe-area-shell bg-black/92 flex flex-col items-center justify-center p-4"
-          onClick={() => setFullscreenImage(null)}
-        >
-          <div
-            className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3 text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold truncate">{fullscreenImage.title}</p>
-              {fullscreenImage.subtitle && (
-                <p className="text-xs text-slate-300 truncate">{fullscreenImage.subtitle}</p>
+              {inspectPhoto.gps && (
+                <p className="font-mono-tabular">
+                  <strong>GPS:</strong> {inspectPhoto.gps}
+                  {inspectPhoto.plusCode ? ` · ${inspectPhoto.plusCode}` : ''}
+                </p>
+              )}
+              {inspectPhoto.observacion && (
+                <p>
+                  <strong>Nota líder:</strong> {inspectPhoto.observacion}
+                </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setFullscreenImage(null)}
-              aria-label="Cerrar imagen"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+
+            {isSupervisorOrAbove && (
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <input
+                  type="text"
+                  value={returnNoteDraft}
+                  onChange={(e) => setReturnNoteDraft(e.target.value)}
+                  placeholder="Motivo si vas a devolver la foto (ej. Foto borrosa o de día)..."
+                  className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs focus:outline-none focus:border-slate-900"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleReviewPhoto(inspectPhoto, 'APROBADA', '')}
+                    className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Aprobar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleReviewPhoto(
+                        inspectPhoto,
+                        'DEVUELTA',
+                        returnNoteDraft.trim() || 'Por favor repetir la toma.',
+                      )
+                    }
+                    className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Devolver</span>
+                  </button>
+                  {!inspectPhoto.driveUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => requestDriveBackupSinglePhoto(inspectPhoto)}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <CloudUpload className="w-4 h-4" />
+                      <span>Drive</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={inspectPhoto.driveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span>Ver en Drive</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-          <img
-            src={fullscreenImage.url}
-            alt={fullscreenImage.title}
-            referrerPolicy="no-referrer"
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[80dvh] rounded-2xl object-contain shadow-2xl"
-          />
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: OPTIONAL PIN CONFIG (FOR STORE LEADER OR ADMIN)                */}
+      {/* ===================================================================== */}
+      {pinConfigModalPdv && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center gap-3">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+              >
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                  PIN opcional · {pinConfigModalPdv.nombrePdv}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {pinConfigModalPdv.hasPin
+                    ? 'PIN activo actualmente.'
+                    : 'Sin PIN (acceso directo con tu correo).'}
+                </p>
+              </div>
+            </div>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              value={newPinDraft}
+              onChange={(e) => setNewPinDraft(e.target.value)}
+              placeholder="Nuevo PIN (4 a 6 dígitos)"
+              className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-center font-mono-tabular tracking-[0.3em] focus:outline-none focus:border-slate-900"
+            />
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={savingPin || newPinDraft.trim().length < 4}
+                onClick={() => handleSaveOptionalPin(false)}
+                style={{background: uiTheme.activeBg}}
+                className="w-full min-h-[42px] rounded-xl text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+              >
+                {savingPin ? 'Guardando...' : 'Guardar PIN opcional'}
+              </button>
+              {pinConfigModalPdv.hasPin && (
+                <button
+                  type="button"
+                  disabled={savingPin}
+                  onClick={() => handleSaveOptionalPin(true)}
+                  className="w-full min-h-[40px] rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold cursor-pointer"
+                >
+                  Quitar PIN (dejar libre con mi correo)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPinConfigModalPdv(null)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: MANDATORY GOOGLE DRIVE WRITE CONFIRMATION                      */}
+      {/* ===================================================================== */}
+      {driveConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{backgroundColor: uiTheme.softBg, color: uiTheme.textOnLight}}
+              >
+                <CloudUpload className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">{driveConfirm.title}</h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  Carpeta destino en tu Google Drive:{' '}
+                  <strong>{driveConfirm.folderLabel}</strong>
+                </p>
+              </div>
+            </div>
+
+            <ul className="max-h-36 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
+              {driveConfirm.itemsSummary.map((line, i) => (
+                <li key={i} className="truncate">
+                  • {line}
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={() => setDriveConfirm(null)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={executeConfirmedDriveAction}
+                style={{background: uiTheme.activeBg}}
+                className="flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {driveBusy ? 'Subiendo...' : 'Confirmar y subir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* CENTERED DELETE CONFIRMATION MODALS                                   */}
+      {/* ===================================================================== */}
+      {deletePdvConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">¿Eliminar punto de venta?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Se eliminará <strong>{deletePdvConfirm.nombrePdv}</strong> ({deletePdvConfirm.codigoPdv}
+              ) del directorio del equipo. Esta acción no se puede deshacer.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletePdvConfirm(null)}
+                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePdv}
+                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Eliminar tienda
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deletePhotoConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">¿Eliminar esta evidencia?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Se borrará la foto de <strong>{deletePhotoConfirm.ranura}</strong> (
+              {deletePhotoConfirm.nombrePdv}).
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletePhotoConfirm(null)}
+                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePhoto}
+                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Eliminar foto
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

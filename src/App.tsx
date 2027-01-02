@@ -479,6 +479,7 @@ export default function App() {
   } | null>(null);
   const [albumBinding, setAlbumBinding] = useState<AlbumCameraBinding | null>(null);
   const [pendingAlbumCapture, setPendingAlbumCapture] = useState<PendingAlbumCapture | null>(null);
+  const [albumFocusPdvId, setAlbumFocusPdvId] = useState<string | null>(null);
   const [verifyTargetCapture, setVerifyTargetCapture] = useState<FieldCapture | null>(null);
   const [annotateTarget, setAnnotateTarget] = useState<{
     capture: FieldCapture;
@@ -2442,6 +2443,14 @@ export default function App() {
 
             {section === 'photo_album' && (
               <PhotoAlbumView
+                uiThemePreset={settings.uiTheme}
+                user={user}
+                activeTeam={activeTeam}
+                members={members}
+                currentUserId={effectiveUserId}
+                currentUserName={effectiveUserName}
+                currentUserEmail={effectiveUserEmail}
+                currentUserRole={currentUserRole}
                 captures={captures}
                 telemetry={telemetry}
                 driveToken={driveToken || getDriveAccessToken()}
@@ -2453,12 +2462,20 @@ export default function App() {
                   }
                   return getDriveAccessToken();
                 }}
+                onSignInGoogle={async () => {
+                  await handleGoogleSignIn(false);
+                }}
                 pendingAlbumCapture={pendingAlbumCapture}
                 onConsumePendingAlbumCapture={() => setPendingAlbumCapture(null)}
                 onLaunchCameraForSlot={(binding) => {
-                  // Auto-select matching corporate brand watermark (Popsy or Juan Valdez) & PDV label
+                  // Auto-select matching corporate brand watermark (Popsy, Juan Valdez or Cookie Jaar) & PDV label
                   // Photo Album captures include ONLY geolocation watermark (NO business card footer)
-                  const presetId = binding.marca === 'JUAN_VALDEZ' ? 'juan_valdez' : 'popsy';
+                  const presetId =
+                    binding.marca === 'JUAN_VALDEZ'
+                      ? 'juan_valdez'
+                      : binding.marca === 'COOKIE_JAAR'
+                      ? 'popsy_cookie_jaar'
+                      : 'popsy';
                   const presetBase = hydrateTemplate(TEMPLATE_PRESETS[presetId]);
                   const nextTemplate: WatermarkTemplate = {
                     ...presetBase,
@@ -2486,25 +2503,33 @@ export default function App() {
                   setCameraMode('photo');
                   setSection('camera');
                   refreshTelemetry(true);
-                  showToast(`Cámara lista (solo geolocalización) · ${binding.nombrePdv} · ${binding.ranura}`);
+                  showToast(
+                    `Cámara lista (solo geolocalización) · ${binding.nombrePdv} · ${binding.ranura}`,
+                  );
                 }}
+                onOpenTeamHub={() => setSection('teamspace')}
                 onBackToCamera={() => {
                   setCameraMode('photo');
                   setSection('camera');
                 }}
                 onNotify={showToast}
+                initialPdvId={albumFocusPdvId}
+                onClearInitialPdvId={() => setAlbumFocusPdvId(null)}
               />
             )}
 
             {section === 'teamspace' && (
               <TeamspaceView
                 uiThemePreset={settings.uiTheme}
+                user={user}
                 activeTeam={activeTeam}
                 members={members}
                 projects={projects}
                 captures={captures}
                 attendance={attendance}
                 currentUserId={effectiveUserId}
+                currentUserEmail={effectiveUserEmail}
+                checklistsCount={checklists.length}
                 kmlLayers={kmlLayers}
                 onAddKmlLayer={(layer) => setKmlLayers((prev) => [...prev, layer])}
                 onToggleKmlLayer={(id) =>
@@ -2608,6 +2633,11 @@ export default function App() {
                 onOpenCamera={() => {
                   setCameraMode('photo');
                   setSection('camera');
+                }}
+                onOpenChecklists={() => setSection('checklists')}
+                onOpenPhotoAlbum={(pdvId) => {
+                  if (pdvId) setAlbumFocusPdvId(pdvId);
+                  setSection('photo_album');
                 }}
                 onNotify={showToast}
               />

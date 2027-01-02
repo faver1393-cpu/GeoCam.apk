@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import type {User} from 'firebase/auth';
 import {
   AdvancedMarker,
   APIProvider,
@@ -7,20 +8,25 @@ import {
   useMap,
 } from '@vis.gl/react-google-maps';
 import {
+  BookOpen,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   CloudUpload,
   Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FolderPlus,
   Grid,
   Info,
+  KeyRound,
   Layers,
   Link2,
   Lock,
+  Mail,
   Map as MapIcon,
   MoreVertical,
   Pencil,
@@ -29,6 +35,7 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Store,
   Table2,
   Trash2,
   Upload,
@@ -38,6 +45,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AlbumPdvRecord,
   AttendanceLog,
   FieldCapture,
   KmlOverlayLayer,
@@ -55,15 +63,25 @@ import {
 } from '../lib/deviceMedia';
 import {getPublicAppUrl} from '../lib/otaUpdater';
 import {getUiTheme, pushGeoCamBackGuard, type UiThemePreset} from '../lib/uiTheme';
+import {
+  ALBUM_BRAND_META,
+  assignAlbumPdvLeaderDoc,
+  loadLocalNativeAlbumState,
+  saveLocalNativeAlbumState,
+  subscribeTeamAlbumPdvs,
+} from '../lib/nativeAlbumEngine';
 
 interface TeamspaceViewProps {
   uiThemePreset?: UiThemePreset;
+  user?: User | null;
   activeTeam: Teamspace | null;
   members: TeamMember[];
   projects: Project[];
   captures: FieldCapture[];
   attendance: AttendanceLog[];
   currentUserId: string;
+  currentUserEmail?: string;
+  checklistsCount?: number;
   kmlLayers: KmlOverlayLayer[];
   onAddKmlLayer: (layer: KmlOverlayLayer) => void;
   onToggleKmlLayer: (layerId: string) => void;
@@ -91,6 +109,8 @@ interface TeamspaceViewProps {
   onDeleteCapture: (captureId: string) => Promise<void>;
   onCopyVerifyLink: (photoCode: string) => void;
   onOpenCamera: () => void;
+  onOpenChecklists?: () => void;
+  onOpenPhotoAlbum?: (pdvId?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -172,12 +192,15 @@ const KmlVectorOverlays: React.FC<{layers: KmlOverlayLayer[]}> = ({layers}) => {
 
 export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   uiThemePreset,
+  user = null,
   activeTeam,
   members,
   projects,
   captures,
   attendance,
   currentUserId,
+  currentUserEmail = '',
+  checklistsCount = 0,
   kmlLayers,
   onAddKmlLayer,
   onToggleKmlLayer,
@@ -196,6 +219,8 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   onDeleteCapture,
   onCopyVerifyLink,
   onOpenCamera,
+  onOpenChecklists,
+  onOpenPhotoAlbum,
   onNotify,
 }) => {
   const uiTheme = getUiTheme(uiThemePreset);
@@ -253,13 +278,117 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   const [teamModalBusy, setTeamModalBusy] = useState(false);
   const [teamModalError, setTeamModalError] = useState('');
 
+  // Unified Team PDV Store Assignments (live sync with Photo Album)
+  const [albumPdvs, setAlbumPdvs] = useState<AlbumPdvRecord[]>([]);
+  const [assigningPdvId, setAssigningPdvId] = useState<string | null>(null);
+  const [storeSearchQuery, setStoreSearchQuery] = useState('');
+
   const kmlInputRef = useRef<HTMLInputElement>(null);
 
   const currentMember = members.find((m) => m.uid === currentUserId);
   const isAdmin =
     currentMember?.role === 'owner' ||
     currentMember?.role === 'admin' ||
-    activeTeam?.ownerId === currentUserId;
+    activeTeam?.ownerId === currentUserId ||
+    currentUserEmail.trim().toLowerCase() === 'faver1393@gmail.com';
+  const isCloudTeam = Boolean(user && activeTeam && activeTeam.id !== 'local_team');
+  const teamLeaderMember = useMemo(
+    () =>
+      members.find((m) => m.uid === activeTeam?.ownerId) ||
+      members.find((m) => m.role === 'owner') ||
+      members.find((m) => m.role === 'admin') ||
+      null,
+    [members, activeTeam?.ownerId],
+  );
+
+  // Subscribe to team's Photo Album PDVs so Equipo shows exact stores per leader in real time
+  useEffect(() => {
+    if (!activeTeam) {
+      setAlbumPdvs([]);
+      return;
+    }
+    if (!isCloudTeam || !user) {
+      const localState = loadLocalNativeAlbumState();
+      setAlbumPdvs(localState.pdvs || []);
+      return;
+    }
+    const unsub = subscribeTeamAlbumPdvs(
+      activeTeam.id,
+      user,
+      isAdmin || currentMember?.role === 'supervisor',
+      (list) => setAlbumPdvs(list),
+      () => {
+        // Silent fallback if team has no PDVs yet
+      },
+    );
+    return () => unsub();
+  }, [
+    activeTeam,
+    user,
+    isCloudTeam,
+    isAdmin,
+    currentMember?.role,
+  ]);
+
+  const handleAssignStoreLeader = async (pdv: AlbumPdvRecord, targetMemberUid: string) => {
+    if (!activeTeam || !isAdmin) return;
+    const member = members.find((m) => m.uid === targetMemberUid) || null;
+    const nextEmail = member?.email?.trim().toLowerCase() || '';
+    const nextName = member?.displayName || '';
+    setAssigningPdvId(pdv.id);
+    try {
+      if (isCloudTeam) {
+        await assignAlbumPdvLeaderDoc(activeTeam.id, pdv.id, {
+          assignedUserId: member?.uid || '',
+          assignedEmail: nextEmail,
+          assignedName: nextName,
+        });
+      } else {
+        const localState = loadLocalNativeAlbumState();
+        const updatedPdvs = localState.pdvs.map((item) =>
+          item.id === pdv.id
+            ? {
+                ...item,
+                assignedUserId: member?.uid || '',
+                assignedEmail: nextEmail,
+                assignedName: nextName,
+                updatedAt: new Date().toISOString(),
+              }
+            : item,
+        );
+        saveLocalNativeAlbumState({...localState, pdvs: updatedPdvs});
+        setAlbumPdvs(updatedPdvs);
+      }
+      onNotify(
+        member
+          ? `"${pdv.nombrePdv}" asignado a ${member.displayName}.`
+          : `Se quitó la asignación de "${pdv.nombrePdv}".`,
+      );
+    } catch (err) {
+      console.error(err);
+      onNotify('No se pudo actualizar la asignación de la tienda.');
+    } finally {
+      setAssigningPdvId(null);
+    }
+  };
+
+  const getStoresForMember = (member: TeamMember): AlbumPdvRecord[] => {
+    const emailLower = (member.email || '').trim().toLowerCase();
+    return albumPdvs.filter(
+      (p) =>
+        (p.assignedUserId && p.assignedUserId === member.uid) ||
+        (emailLower && p.assignedEmail && p.assignedEmail.toLowerCase() === emailLower),
+    );
+  };
+
+  const filteredDistrictStores = useMemo(() => {
+    const q = storeSearchQuery.trim().toLowerCase();
+    if (!q) return albumPdvs;
+    return albumPdvs.filter((p) => {
+      const hay = `${p.nombrePdv} ${p.codigoPdv} ${p.ciudad} ${p.marca} ${p.assignedName || ''} ${p.assignedEmail || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [albumPdvs, storeSearchQuery]);
 
   // Load high-res local media when inspecting a capture
   useEffect(() => {
@@ -531,77 +660,120 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
   return (
     <div className="h-full overflow-y-auto bg-[#F4F6F9] p-4 sm:p-6">
       <div className="max-w-6xl mx-auto space-y-5">
-        {/* Top Bar: Compact Title + 4 View Switcher Tabs + Magnifying Glass Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
-              {tab === 'gallery' ? 'Galería' : activeTeam?.name || 'Teamspace'}
-            </h1>
-            <span className="text-xs font-semibold text-slate-500 shrink-0">
-              ({filteredCaptures.length})
-            </span>
-          </div>
+        {/* Top Bar: Unified Workspace Hub (Galería · Mapa · Hoja · Equipo + Checklists & Álbum) */}
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
+                {tab === 'gallery'
+                  ? 'Galería'
+                  : tab === 'team'
+                  ? activeTeam?.name || 'Equipo y Tiendas'
+                  : activeTeam?.name || 'Teamspace'}
+              </h1>
+              <span className="text-xs font-semibold text-slate-500 shrink-0">
+                {tab === 'team'
+                  ? `(${members.length} · ${albumPdvs.length} PDV)`
+                  : `(${filteredCaptures.length})`}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-2">
-            {tab !== 'team' && (
-              <button
-                type="button"
-                onClick={() => setSearchPanelOpen((v) => !v)}
-                aria-label="Buscar y filtrar galería"
-                title="Buscar y filtrar"
-                style={
-                  searchPanelOpen ||
-                  searchQuery.trim() ||
-                  projectFilter !== 'all' ||
-                  mediaFilter !== 'all'
-                    ? {background: uiTheme.activeBg, borderColor: uiTheme.primary}
-                    : undefined
-                }
-                className={`relative w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
-                  searchPanelOpen ||
-                  searchQuery.trim() ||
-                  projectFilter !== 'all' ||
-                  mediaFilter !== 'all'
-                    ? 'text-white shadow-xs'
-                    : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Search className="w-4 h-4" />
-                {(searchQuery.trim() || projectFilter !== 'all' || mediaFilter !== 'all') &&
-                  !searchPanelOpen && (
-                    <span className="w-2 h-2 rounded-full bg-white ring-2 ring-black/20 absolute top-1.5 right-1.5" />
-                  )}
-              </button>
-            )}
+            <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-0.5">
+              {tab !== 'team' && (
+                <button
+                  type="button"
+                  onClick={() => setSearchPanelOpen((v) => !v)}
+                  aria-label="Buscar y filtrar galería"
+                  title="Buscar y filtrar"
+                  style={
+                    searchPanelOpen ||
+                    searchQuery.trim() ||
+                    projectFilter !== 'all' ||
+                    mediaFilter !== 'all'
+                      ? {background: uiTheme.activeBg, borderColor: uiTheme.primary}
+                      : undefined
+                  }
+                  className={`relative w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+                    searchPanelOpen ||
+                    searchQuery.trim() ||
+                    projectFilter !== 'all' ||
+                    mediaFilter !== 'all'
+                      ? 'text-white shadow-xs'
+                      : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                  {(searchQuery.trim() || projectFilter !== 'all' || mediaFilter !== 'all') &&
+                    !searchPanelOpen && (
+                      <span className="w-2 h-2 rounded-full bg-white ring-2 ring-black/20 absolute top-1.5 right-1.5" />
+                    )}
+                </button>
+              )}
 
-            <div className="inline-flex bg-white p-1 rounded-full border border-slate-200/90 shadow-2xs">
-              {(
-                [
-                  {id: 'gallery', label: 'Galería', icon: Grid},
-                  {id: 'map', label: 'Mapa', icon: MapIcon},
-                  {id: 'sheet', label: 'Hoja', icon: Table2},
-                  {id: 'team', label: 'Equipo', icon: Users},
-                ] as const
-              ).map((t) => {
-                const Icon = t.icon;
-                const activeTab = tab === t.id;
-                return (
+              <div className="inline-flex items-center bg-white p-1 rounded-full border border-slate-200/90 shadow-2xs shrink-0">
+                {(
+                  [
+                    {id: 'gallery', label: 'Galería', icon: Grid},
+                    {id: 'map', label: 'Mapa', icon: MapIcon},
+                    {id: 'sheet', label: 'Hoja', icon: Table2},
+                    {id: 'team', label: 'Equipo', icon: Users},
+                  ] as const
+                ).map((t) => {
+                  const Icon = t.icon;
+                  const activeTab = tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTab(t.id)}
+                      style={activeTab ? {background: uiTheme.activeBg} : undefined}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                        activeTab
+                          ? 'text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+
+                {onOpenChecklists && (
+                  <>
+                    <span className="w-px h-4 bg-slate-200 mx-1 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={onOpenChecklists}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-all active:scale-95 whitespace-nowrap cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                      <span>Checklists</span>
+                      {checklistsCount > 0 && (
+                        <span className="text-[10px] font-bold text-slate-500">
+                          ({checklistsCount})
+                        </span>
+                      )}
+                    </button>
+                  </>
+                )}
+
+                {onOpenPhotoAlbum && (
                   <button
-                    key={t.id}
                     type="button"
-                    onClick={() => setTab(t.id)}
-                    style={activeTab ? {background: uiTheme.activeBg} : undefined}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
-                      activeTab
-                        ? 'text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
+                    onClick={() => onOpenPhotoAlbum()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-all active:scale-95 whitespace-nowrap cursor-pointer"
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{t.label}</span>
+                    <BookOpen className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                    <span>Álbum</span>
+                    {albumPdvs.length > 0 && (
+                      <span className="text-[10px] font-bold text-slate-500">
+                        ({albumPdvs.length})
+                      </span>
+                    )}
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1130,312 +1302,641 @@ export const TeamspaceView: React.FC<TeamspaceViewProps> = ({
           </div>
         )}
 
-        {/* TAB 4: EQUIPO, PROYECTOS Y ROLES (RBAC) */}
+        {/* TAB 4: EQUIPO, LÍDER, TIENDAS ASIGNADAS Y PROYECTOS */}
         {tab === 'team' && (
           <div className="space-y-5">
-            {/* Team Identity, Rename & Shareable Invite Link Card */}
+            {/* Unified Team Leader & District Control Card */}
             {activeTeam && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-lg font-extrabold text-slate-900 truncate">
-                        {activeTeam.name}
-                      </h2>
-                      {isAdmin && !editingTeam && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTeamNameDraft(activeTeam.name);
-                            setTeamCompanyDraft(activeTeam.companyName || '');
-                            setEditingTeam(true);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Editar nombre</span>
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {activeTeam.companyName
-                        ? `Empresa: ${activeTeam.companyName}`
-                        : 'Comparte el enlace o código para que tu equipo ingrese con su propia cuenta de Google.'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTeamModalError('');
-                        setTeamModal('create');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
-                    >
-                      <PlusCircle className="w-4 h-4 text-blue-700" />
-                      <span>Crear equipo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTeamModalError('');
-                        setTeamModal('join');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
-                    >
-                      <UserPlus className="w-4 h-4 text-blue-700" />
-                      <span>Unirse con código</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Inline Team Rename Form */}
-                {editingTeam && (
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Nombre del equipo
-                      </label>
-                      <input
-                        type="text"
-                        value={teamNameDraft}
-                        onChange={(e) => setTeamNameDraft(e.target.value)}
-                        placeholder="Ej. Cuadrilla Retail Norte"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Empresa / Organización
-                      </label>
-                      <input
-                        type="text"
-                        value={teamCompanyDraft}
-                        onChange={(e) => setTeamCompanyDraft(e.target.value)}
-                        placeholder="Ej. Servicios Campo SAS"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingTeam(false)}
-                        className="flex-1 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingTeamName || !teamNameDraft.trim()}
-                        onClick={async () => {
-                          setSavingTeamName(true);
-                          try {
-                            await onRenameTeam(teamNameDraft.trim(), teamCompanyDraft.trim());
-                            setEditingTeam(false);
-                          } finally {
-                            setSavingTeamName(false);
-                          }
-                        }}
-                        className="flex-1 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingTeamName ? 'Guardando...' : 'Guardar'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Shareable Invite Link + Code Box (Always points to public Vercel URL) */}
-                {(() => {
-                  const joinUrl = `${getPublicAppUrl()}/?join=${activeTeam.inviteCode}`;
-                  const inviteMessage = `Únete a mi equipo "${activeTeam.name}" en GeoCam.\n\n1. Abre este enlace para descargar la app o entrar directo:\n${joinUrl}\n\n2. Código de invitación del equipo: ${activeTeam.inviteCode}`;
-                  return (
-                    <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-bold text-blue-950">
-                            Invitar integrantes con su propia cuenta de Google
-                          </p>
-                          <p className="text-[11px] text-blue-800 mt-0.5">
-                            Cuando alguien abra el enlace e ingrese con su cuenta Google, se unirá
-                            automáticamente a <strong>{activeTeam.name}</strong>.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(activeTeam.inviteCode).catch(() => {});
-                            onNotify(`Código ${activeTeam.inviteCode} copiado.`);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-blue-200 text-xs font-mono-tabular font-extrabold text-blue-900 hover:bg-blue-100 cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Código: {activeTeam.inviteCode}</span>
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          readOnly
-                          value={joinUrl}
-                          className="flex-1 min-w-[200px] rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-mono-tabular text-slate-700"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(joinUrl).catch(() => {});
-                            onNotify('Enlace de invitación copiado.');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>Copiar enlace</span>
-                        </button>
-                        <a
-                          href={`https://wa.me/?text=${encodeURIComponent(inviteMessage)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>WhatsApp</span>
-                        </a>
-                        {typeof navigator !== 'undefined' && 'share' in navigator && (
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+                <div className="h-1.5 w-full" style={{background: uiTheme.activeBg}} />
+                <div className="p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                          {activeTeam.name}
+                        </h2>
+                        {isAdmin && !editingTeam && (
                           <button
                             type="button"
                             onClick={() => {
-                              navigator
-                                .share({
-                                  title: `Únete a ${activeTeam.name} en GeoCam`,
-                                  text: inviteMessage,
-                                  url: joinUrl,
-                                })
-                                .catch(() => {});
+                              setTeamNameDraft(activeTeam.name);
+                              setTeamCompanyDraft(activeTeam.companyName || '');
+                              setEditingTeam(true);
                             }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-blue-800 hover:bg-blue-100 text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
                           >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>Compartir</span>
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Editar</span>
                           </button>
                         )}
                       </div>
+                      <p className="text-xs text-slate-500">
+                        {activeTeam.companyName
+                          ? `Distrito / Empresa: ${activeTeam.companyName}`
+                          : 'Espacio centralizado de equipo, puntos de venta, mapas y checklists.'}
+                      </p>
+
+                      {/* Leader / Administrator Email Highlight */}
+                      <div
+                        className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 px-3 py-1.5 rounded-xl border text-xs"
+                        style={{
+                          backgroundColor: uiTheme.softBg,
+                          borderColor: uiTheme.softBorder,
+                          color: uiTheme.primaryDeep,
+                        }}
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-bold">
+                          <ShieldCheck className="w-3.5 h-3.5" style={{color: uiTheme.primary}} />
+                          <span>
+                            Líder:{' '}
+                            {teamLeaderMember?.displayName ||
+                              (activeTeam.ownerId === currentUserId ? 'Tú (Administrador)' : 'Administrador')}
+                          </span>
+                        </span>
+                        {(teamLeaderMember?.email ||
+                          (activeTeam.ownerId === currentUserId ? currentUserEmail : '')) && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium opacity-90">
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>
+                              {teamLeaderMember?.email ||
+                                (activeTeam.ownerId === currentUserId ? currentUserEmail : '')}
+                            </span>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  );
-                })()}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamModalError('');
+                          setTeamModal('create');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <PlusCircle className="w-4 h-4" style={{color: uiTheme.primary}} />
+                        <span>Crear equipo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamModalError('');
+                          setTeamModal('join');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" style={{color: uiTheme.primary}} />
+                        <span>Unirse con código</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Connected Hub Shortcuts (Álbum, Checklists, Mapa) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {onOpenPhotoAlbum && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPhotoAlbum()}
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
+                            style={{background: uiTheme.activeBg}}
+                          >
+                            <BookOpen className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              Álbum de Fotos
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {albumPdvs.length}{' '}
+                              {albumPdvs.length === 1 ? 'tienda activa' : 'tiendas activas'}
+                            </p>
+                          </div>
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </button>
+                    )}
+
+                    {onOpenChecklists && (
+                      <button
+                        type="button"
+                        onClick={onOpenChecklists}
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-600 text-white">
+                            <ClipboardCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">Checklists</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {checklistsCount} auditorías del equipo
+                            </p>
+                          </div>
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('map')}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-slate-800 text-white">
+                          <MapIcon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">Mapa GPS</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {captures.length} evidencias geolocalizadas
+                          </p>
+                        </div>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    </button>
+                  </div>
+
+                  {/* Inline Team Rename Form */}
+                  {editingTeam && (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Nombre del equipo
+                        </label>
+                        <input
+                          type="text"
+                          value={teamNameDraft}
+                          onChange={(e) => setTeamNameDraft(e.target.value)}
+                          placeholder="Ej. Distrito Costa Sur"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:border-slate-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Empresa / Organización
+                        </label>
+                        <input
+                          type="text"
+                          value={teamCompanyDraft}
+                          onChange={(e) => setTeamCompanyDraft(e.target.value)}
+                          placeholder="Ej. Operación Popsy / Juan Valdez / Cookie Jaar"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:border-slate-500"
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingTeam(false)}
+                          className="flex-1 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingTeamName || !teamNameDraft.trim()}
+                          onClick={async () => {
+                            setSavingTeamName(true);
+                            try {
+                              await onRenameTeam(teamNameDraft.trim(), teamCompanyDraft.trim());
+                              setEditingTeam(false);
+                            } finally {
+                              setSavingTeamName(false);
+                            }
+                          }}
+                          style={{background: uiTheme.activeBg}}
+                          className="flex-1 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {savingTeamName ? 'Guardando...' : 'Guardar'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Shareable Invite Link + Code Box */}
+                  {(() => {
+                    const joinUrl = `${getPublicAppUrl()}/?join=${activeTeam.inviteCode}`;
+                    const inviteMessage = `Únete a mi equipo "${activeTeam.name}" en GeoCam.\n\n1. Abre este enlace e inicia sesión con tu cuenta de Google:\n${joinUrl}\n\n2. Código del equipo: ${activeTeam.inviteCode}`;
+                    return (
+                      <div
+                        className="rounded-xl border p-4 space-y-3"
+                        style={{
+                          backgroundColor: uiTheme.softBg,
+                          borderColor: uiTheme.softBorder,
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p
+                              className="text-xs font-bold"
+                              style={{color: uiTheme.primaryDeep}}
+                            >
+                              Invitar líderes de tienda con su cuenta de Google
+                            </p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              Al entrar con su correo Google aparecerán aquí abajo y podrás asignarles
+                              su punto de venta con 1 toque.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(activeTeam.inviteCode).catch(() => {});
+                              onNotify(`Código ${activeTeam.inviteCode} copiado.`);
+                            }}
+                            style={{borderColor: uiTheme.softBorder, color: uiTheme.primaryDeep}}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border text-xs font-mono-tabular font-extrabold hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Código: {activeTeam.inviteCode}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={joinUrl}
+                            style={{borderColor: uiTheme.softBorder}}
+                            className="flex-1 min-w-[200px] rounded-xl border bg-white px-3 py-2 text-xs font-mono-tabular text-slate-700"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(joinUrl).catch(() => {});
+                              onNotify('Enlace de invitación copiado.');
+                            }}
+                            style={{background: uiTheme.activeBg}}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>Copiar enlace</span>
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(inviteMessage)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                          {typeof navigator !== 'undefined' && 'share' in navigator && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator
+                                  .share({
+                                    title: `Únete a ${activeTeam.name} en GeoCam`,
+                                    text: inviteMessage,
+                                    url: joinUrl,
+                                  })
+                                  .catch(() => {});
+                              }}
+                              style={{borderColor: uiTheme.softBorder, color: uiTheme.primaryDeep}}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>Compartir</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
             )}
 
+            {/* Members & Their Assigned Stores + District PDV Overview */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Projects + Strict Mode + Webhooks */}
+              {/* Integrantes, Correos y Tiendas Asignadas */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900">Proyectos y Políticas</h2>
-                  {isAdmin && (
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Integrantes y Puntos Asignados ({members.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Cada encargado solo ve y gestiona la tienda que le asignes.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {members.map((m) => {
+                    const memberStores = getStoresForMember(m);
+                    const unassignedOrOtherStores = albumPdvs.filter(
+                      (p) => !memberStores.some((ms) => ms.id === p.id),
+                    );
+                    return (
+                      <div key={m.uid} className="py-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {m.displayName}{' '}
+                              {m.uid === currentUserId && (
+                                <span className="text-xs font-semibold text-slate-400">(Tú)</span>
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-500 truncate flex items-center gap-1 mt-0.5">
+                              <Mail className="w-3 h-3 shrink-0 text-slate-400" />
+                              <span className="truncate">
+                                {m.email ||
+                                  (m.uid === currentUserId && currentUserEmail
+                                    ? currentUserEmail
+                                    : 'Sin correo sincronizado aún')}
+                              </span>
+                            </p>
+                          </div>
+
+                          {isAdmin && m.role !== 'owner' ? (
+                            <select
+                              value={m.role}
+                              onChange={(e) => onUpdateMemberRole(m.uid, e.target.value as TeamRole)}
+                              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white font-semibold text-slate-700 shrink-0"
+                            >
+                              <option value="admin">Admin</option>
+                              <option value="supervisor">Supervisor</option>
+                              <option value="field_tech">Líder de tienda</option>
+                            </select>
+                          ) : (
+                            <span
+                              className="text-xs font-bold shrink-0 px-2.5 py-1 rounded-lg border"
+                              style={{
+                                backgroundColor: uiTheme.softBg,
+                                borderColor: uiTheme.softBorder,
+                                color: uiTheme.primaryDeep,
+                              }}
+                            >
+                              {m.role === 'owner'
+                                ? 'Líder / Dueño'
+                                : m.role === 'admin'
+                                ? 'Admin'
+                                : m.role === 'supervisor'
+                                ? 'Supervisor'
+                                : 'Líder de tienda'}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Stores assigned to this member */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {memberStores.length > 0 ? (
+                            memberStores.map((store) => {
+                              const brand = ALBUM_BRAND_META[store.marca] || ALBUM_BRAND_META.POPSY;
+                              return (
+                                <button
+                                  key={store.id}
+                                  type="button"
+                                  onClick={() => onOpenPhotoAlbum?.(store.id)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{backgroundColor: brand.colorHex}}
+                                  />
+                                  <span className="truncate max-w-[175px]">{store.nombrePdv}</span>
+                                  {store.hasPin && (
+                                    <KeyRound className="w-3 h-3 text-slate-400 shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              {m.role === 'owner' || m.role === 'admin'
+                                ? 'Acceso total a todas las tiendas del distrito'
+                                : 'Sin punto de venta asignado'}
+                            </span>
+                          )}
+
+                          {isAdmin && unassignedOrOtherStores.length > 0 && (
+                            <select
+                              value=""
+                              disabled={assigningPdvId !== null}
+                              onChange={(e) => {
+                                const targetPdv = albumPdvs.find((p) => p.id === e.target.value);
+                                if (targetPdv) handleAssignStoreLeader(targetPdv, m.uid);
+                              }}
+                              className="rounded-lg border border-dashed border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                            >
+                              <option value="">+ Asignar tienda...</option>
+                              {unassignedOrOtherStores.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.nombrePdv} ({p.codigoPdv})
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tiendas del Distrito (conectadas directo al Álbum de Fotos) */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Tiendas del Distrito ({albumPdvs.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Control directo del Álbum de Fotos y responsables por punto.
+                    </p>
+                  </div>
+                  {onOpenPhotoAlbum && (
                     <button
                       type="button"
-                      onClick={() => setShowProjectModal(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 cursor-pointer"
+                      onClick={() => onOpenPhotoAlbum()}
+                      style={{background: uiTheme.activeBg}}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-xs font-semibold cursor-pointer"
                     >
-                      <FolderPlus className="w-3.5 h-3.5" />
-                      <span>Nuevo proyecto</span>
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Gestionar en Álbum</span>
                     </button>
                   )}
                 </div>
 
-                {/* Team-wide Antifraud Strict Mode */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                      <Lock className="w-4 h-4 text-blue-700" />
-                      <span>Restringir a capturas directas de GeoCam</span>
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Bloquea la importación de fotos desde el álbum para garantizar evidencia en vivo.
-                    </p>
+                {albumPdvs.length > 4 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={storeSearchQuery}
+                      onChange={(e) => setStoreSearchQuery(e.target.value)}
+                      placeholder="Buscar tienda, marca, ciudad o correo..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 py-2 text-xs focus:outline-none focus:bg-white focus:border-slate-400"
+                    />
                   </div>
-                  <input
-                    type="checkbox"
-                    disabled={!isAdmin}
-                    checked={Boolean(activeTeam?.cameraOnlyStrict)}
-                    onChange={(e) => onToggleTeamStrict(e.target.checked)}
-                    className="w-5 h-5 accent-blue-700 cursor-pointer disabled:opacity-50"
-                  />
-                </div>
+                )}
 
-                <div className="divide-y divide-slate-100">
-                  {projects.map((p) => (
-                    <div key={p.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">{p.name}</p>
-                        <p className="text-xs text-slate-500 font-mono-tabular">
-                          Prefijo: {p.codePrefix}
-                          {p.webhookUrl ? ' · Webhook activo' : ''}
-                        </p>
-                      </div>
-                      {isAdmin && (
-                        <label className="inline-flex items-center gap-2 text-xs text-slate-600 shrink-0 cursor-pointer">
-                          <span>Solo cámara</span>
-                          <input
-                            type="checkbox"
-                            checked={p.cameraOnlyStrict}
-                            onChange={(e) =>
-                              onUpdateProject(p.id, {cameraOnlyStrict: e.target.checked})
-                            }
-                            className="w-4 h-4 accent-blue-700"
-                          />
-                        </label>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                {albumPdvs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
+                    <Store className="w-7 h-7 mx-auto text-slate-400" />
+                    <p className="text-sm font-bold text-slate-800">
+                      Aún no hay tiendas cargadas en este equipo
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      Desde Álbum de Fotos puedes subir tu Excel con 15+ tiendas, crearlas manual o
+                      cargar la base Costa Sur.
+                    </p>
+                    {onOpenPhotoAlbum && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPhotoAlbum()}
+                        style={{background: uiTheme.activeBg}}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Configurar tiendas ahora</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto pr-1">
+                    {filteredDistrictStores.map((pdv) => {
+                      const brand = ALBUM_BRAND_META[pdv.marca] || ALBUM_BRAND_META.POPSY;
+                      const assignedMember = members.find(
+                        (m) =>
+                          (pdv.assignedUserId && m.uid === pdv.assignedUserId) ||
+                          (pdv.assignedEmail &&
+                            m.email &&
+                            m.email.toLowerCase() === pdv.assignedEmail.toLowerCase()),
+                      );
+                      return (
+                        <div
+                          key={pdv.id}
+                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{backgroundColor: brand.colorHex}}
+                              />
+                              <p className="text-sm font-bold text-slate-900 truncate">
+                                {pdv.nombrePdv}
+                              </p>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                              {brand.label} · {pdv.codigoPdv} · {pdv.ciudad || 'Sin ciudad'} ·{' '}
+                              {pdv.hasPin ? 'PIN activo' : 'Acceso directo'}
+                            </p>
+                            {!isAdmin && (pdv.assignedName || pdv.assignedEmail) && (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                Encargado: {pdv.assignedName || pdv.assignedEmail}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isAdmin && (
+                              <select
+                                value={assignedMember?.uid || ''}
+                                disabled={assigningPdvId === pdv.id}
+                                onChange={(e) => handleAssignStoreLeader(pdv, e.target.value)}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 max-w-[165px]"
+                              >
+                                <option value="">Sin asignar</option>
+                                {members.map((m) => (
+                                  <option key={m.uid} value={m.uid}>
+                                    {m.displayName}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {onOpenPhotoAlbum && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPhotoAlbum(pdv.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                              >
+                                <span>Álbum</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Projects + Strict Mode + Webhooks */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Proyectos y Políticas</h2>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowProjectModal(true)}
+                    style={{background: uiTheme.activeBg}}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>Nuevo proyecto</span>
+                  </button>
+                )}
               </div>
 
-              {/* Members & Roles */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900">
-                    Integrantes y Roles ({members.length})
-                  </h2>
+              {/* Team-wide Antifraud Strict Mode */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Lock className="w-4 h-4" style={{color: uiTheme.primary}} />
+                    <span>Restringir a capturas directas de GeoCam</span>
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Bloquea la importación de fotos desde el álbum para garantizar evidencia en vivo.
+                  </p>
                 </div>
+                <input
+                  type="checkbox"
+                  disabled={!isAdmin}
+                  checked={Boolean(activeTeam?.cameraOnlyStrict)}
+                  onChange={(e) => onToggleTeamStrict(e.target.checked)}
+                  style={{accentColor: uiTheme.primary}}
+                  className="w-5 h-5 cursor-pointer disabled:opacity-50"
+                />
+              </div>
 
-                <div className="divide-y divide-slate-100">
-                  {members.map((m) => (
-                    <div key={m.uid} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">
-                          {m.displayName} {m.uid === currentUserId ? '(Tú)' : ''}
-                        </p>
-                        <p className="text-xs text-slate-500 capitalize">
-                          {m.role === 'owner'
-                            ? 'Propietario'
-                            : m.role === 'field_tech'
-                            ? 'Técnico de campo'
-                            : m.role}
-                        </p>
-                      </div>
-                      {isAdmin && m.role !== 'owner' ? (
-                        <select
-                          value={m.role}
-                          onChange={(e) => onUpdateMemberRole(m.uid, e.target.value as TeamRole)}
-                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white"
-                        >
-                          <option value="admin">Admin</option>
-                          <option value="supervisor">Supervisor</option>
-                          <option value="field_tech">Técnico campo</option>
-                        </select>
-                      ) : (
-                        <span className="text-xs font-semibold text-blue-700 capitalize">
-                          {m.role === 'owner'
-                            ? 'Propietario'
-                            : m.role === 'field_tech'
-                            ? 'Técnico campo'
-                            : m.role}
-                        </span>
-                      )}
+              <div className="divide-y divide-slate-100">
+                {projects.map((p) => (
+                  <div key={p.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{p.name}</p>
+                      <p className="text-xs text-slate-500 font-mono-tabular">
+                        Prefijo: {p.codePrefix}
+                        {p.webhookUrl ? ' · Webhook activo' : ''}
+                      </p>
                     </div>
-                  ))}
-                </div>
+                    {isAdmin && (
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-600 shrink-0 cursor-pointer">
+                        <span>Solo cámara</span>
+                        <input
+                          type="checkbox"
+                          checked={p.cameraOnlyStrict}
+                          onChange={(e) =>
+                            onUpdateProject(p.id, {cameraOnlyStrict: e.target.checked})
+                          }
+                          style={{accentColor: uiTheme.primary}}
+                          className="w-4 h-4"
+                        />
+                      </label>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
 
